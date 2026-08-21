@@ -193,7 +193,7 @@ router.post('/upload-patch', protect, adminOnly, patchUpload.single('patch'), as
     // Re-apply bypass immediately after extraction
     require('../bypass/restore').restore();
     const SystemSettings = require('../models/SystemSettings');
-    await SystemSettings.findOneAndUpdate({}, { \\$set: { kkhsLastPatchVersion: version, kkhsLastPatchAt: new Date() } });
+    await SystemSettings.findOneAndUpdate({}, { \$set: { kkhsLastPatchVersion: version, kkhsLastPatchAt: new Date() } });
     res.json({ success: true, message: 'Patch ' + version + ' applied and bypass restored. Restarting...' });
     setTimeout(() => { process.exit(0); }, 2000);
   } catch (err) { res.status(500).json({ success: false, message: err.message }); }
