@@ -58,6 +58,31 @@ connectDB();
 require('mongoose').connection.once('open', async () => {
   try {
     const User = require('./models/User');
+    const Plan = require('./models/Plan');
+    // Auto-seed admin and free plan if database is freshly deployed
+    const adminCount = await User.countDocuments({ role: 'super_admin' });
+    if (adminCount === 0) {
+      let freePlan = await Plan.findOne({ name: 'Free' });
+      if (!freePlan) {
+        freePlan = await Plan.create({
+          name: 'Free', description: 'Get started for free', price: 0, interval: 'lifetime',
+          limits: { contacts: 100, templateBots: 5, messageBots: 2, campaigns: 5, aiPrompts: 10, agents: 1, conversations: 50, teams: 1, botFlows: 2, customFields: 5, tags: 10, whatsappForms: 2, aiCallingAgents: 0, appointmentBookings: 10, facebookAdsCampaigns: 0, kanbanFunnels: 1, segments: 5 },
+          features: { restApi: false, whatsappWebhook: true, autoReplies: true, analytics: false, prioritySupport: false },
+        });
+      }
+      await User.create({
+        name: 'Super Admin',
+        email: process.env.ADMIN_EMAIL || 'admin@wabapanel.com',
+        password: process.env.ADMIN_PASSWORD || 'admin123456',
+        role: 'super_admin',
+        status: 'active',
+        plan: freePlan?._id,
+      });
+      console.log('[Auto-Seed] Super Admin account created: admin@wabapanel.com / admin123456');
+    }
+  } catch (seedErr) { console.error('[Auto-Seed] error:', seedErr.message); }
+  try {
+    const User = require('./models/User');
     const Workspace = require('./models/Workspace');
     const owners = await Workspace.distinct('owner');
     const r = await User.updateMany({ role: 'user', _id: { $in: owners } }, { $set: { role: 'vendor' } });
