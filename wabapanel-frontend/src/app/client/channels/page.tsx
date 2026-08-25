@@ -31,6 +31,8 @@ export default function ChannelsPage() {
   const [fbBusy, setFbBusy] = useState(false);
   const [fbPages, setFbPages] = useState<{ id: string; name: string }[]>([]);
   const [fbCode, setFbCode] = useState('');
+  const [igCfg, setIgCfg] = useState<{ appId?: string; configId?: string; oneClick?: boolean; needsAppId?: boolean; connected?: boolean; igAccountId?: string; profile?: { username?: string } | null } | null>(null);
+  const [igBusy, setIgBusy] = useState(false);
 
   useEffect(() => {
     if (!currentWorkspace) return;
@@ -70,6 +72,9 @@ export default function ChannelsPage() {
     if (!currentWorkspace) return;
     api.get('/facebook-connect/config')
       .then(r => setFbCfg(r.data.data))
+      .catch(() => {});
+    api.get('/facebook-connect/instagram/config')
+      .then(r => setIgCfg(r.data.data))
       .catch(() => {});
   }, [currentWorkspace]);
 
@@ -119,6 +124,31 @@ export default function ChannelsPage() {
         submitFbCode(code);
       }, opts);
     } catch { setFbBusy(false); toast.error('Facebook SDK failed to load'); }
+  };
+
+  const connectIgOneClick = async () => {
+    if (!igCfg?.appId) { toast.error('Facebook app is not configured by the admin.'); return; }
+    setIgBusy(true);
+    try {
+      await loadFbSdk(igCfg.appId);
+      const opts: Record<string, unknown> = { response_type: 'code', override_default_response_type: true };
+      if (igCfg.configId) opts.config_id = igCfg.configId;
+      else opts.scope = 'pages_show_list,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_messages';
+      (window as FbWindow).FB!.login((resp) => {
+        const code = resp?.authResponse?.code;
+        if (!code) { setIgBusy(false); toast.error('Facebook login cancelled'); return; }
+        const redirectUri = window.location.origin + window.location.pathname;
+        api.post('/facebook-connect/instagram/one-click', { code, redirectUri })
+          .then(r => {
+            const d = r.data.data;
+            toast.success('Instagram connected');
+            if (d?.igAccountId) setMetaChat(m => ({ ...m, igAccountId: String(d.igAccountId), igEnabled: true }));
+            api.get('/facebook-connect/instagram/config').then(res => setIgCfg(res.data.data)).catch(() => {});
+          })
+          .catch(err => toast.error(err.response?.data?.message || 'Connect failed'))
+          .finally(() => setIgBusy(false));
+      }, opts);
+    } catch { setIgBusy(false); toast.error('Facebook SDK failed to load'); }
   };
 
   const connectTgpQr = async () => {
@@ -389,6 +419,23 @@ export default function ChannelsPage() {
             Enable
           </label>
         </div>
+        {igCfg?.oneClick && (
+          <div className="rounded-lg border border-pink-200 bg-pink-50 p-3 space-y-2">
+            {igCfg.connected ? (
+              <p className="text-sm text-pink-900">Connected{igCfg.profile?.username ? `: @${igCfg.profile.username}` : ''} — Instagram DMs arrive in your Inbox.</p>
+            ) : (
+              <p className="text-sm text-pink-900">Connect your Instagram Professional account with Facebook Login — no ID or token needed.</p>
+            )}
+            <Button onClick={connectIgOneClick} loading={igBusy}>
+              {igCfg.connected ? 'Reconnect with Facebook' : 'Continue with Facebook'}
+            </Button>
+          </div>
+        )}
+        {igCfg?.needsAppId && (
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            Instagram 1-click login is enabled but the Facebook App ID/Secret is missing. The panel administrator has to add them in Admin → 1-Click Signup.
+          </p>
+        )}
         <Input label="Instagram Account ID" value={metaChat.igAccountId} onChange={(e) => setMetaChat({ ...metaChat, igAccountId: e.target.value })} placeholder="e.g. 17841400000000000" />
         <div className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1">
           <p className="font-semibold text-gray-700">How to get the Instagram Account ID (step by step):</p>
