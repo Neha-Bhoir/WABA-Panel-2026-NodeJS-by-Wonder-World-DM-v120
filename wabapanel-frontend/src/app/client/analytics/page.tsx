@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import { StatCard } from '@/components/ui/Card';
@@ -70,11 +71,15 @@ const fmtHour = (h: number) => `${((h % 12) || 12)}${h < 12 ? 'am' : 'pm'}`;
 const fmtMins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${m} min`);
 
 export default function AnalyticsPage() {
+  useCurrency();
   const router = useRouter();
   const brand = useBranding();
   const [data, setData] = useState<DashData | null>(null);
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [campStatus, setCampStatus] = useState('all');
   const [campType, setCampType] = useState('all');
   const [showAllCamps, setShowAllCamps] = useState(false);
@@ -82,11 +87,13 @@ export default function AnalyticsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/dashboard/client?days=${days}`);
+      const res = await api.get(range
+        ? `/dashboard/client?from=${range.from}&to=${range.to}`
+        : `/dashboard/client?days=${days}`);
       setData(res.data.data);
     } catch { /* empty */ }
     setLoading(false);
-  }, [days]);
+  }, [days, range]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -135,11 +142,22 @@ export default function AnalyticsPage() {
     (campStatus === 'all' || cp.status === campStatus) && (campType === 'all' || cp.type === campType));
   const visibleCamps = showAllCamps ? filteredCamps : filteredCamps.slice(0, 10);
 
+  const rangeLabel = range
+    ? (range.from === range.to ? range.from : `${range.from} to ${range.to}`)
+    : `last ${days} days`;
+
+  const applyCustom = () => {
+    if (!customFrom || !customTo) return;
+    const from = customFrom <= customTo ? customFrom : customTo;
+    const to = customFrom <= customTo ? customTo : customFrom;
+    setRange({ from, to });
+  };
+
   const exportCSV = () => {
     if (!data) return;
     const lines: string[] = [];
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    lines.push(`${brand.name} Analytics Export,Last ${days} days,Generated ${new Date().toLocaleString('en-IN')}`);
+    lines.push(`${brand.name} Analytics Export,${rangeLabel},Generated ${new Date().toLocaleString('en-IN')}`);
     lines.push('');
     lines.push('SUMMARY');
     lines.push(`Total Messages,${totalMessages}`);
@@ -149,7 +167,7 @@ export default function AnalyticsPage() {
     lines.push(`Contacts,${data.contacts},New Contacts,${data.newContacts || 0}`);
     lines.push(`Conversations,${data.conversations?.total || 0},Active,${data.conversations?.active || 0}`);
     lines.push(`AI Calls,${data.aiCalls?.total || 0},Minutes,${data.aiCalls?.minutes || 0}`);
-    lines.push(`Spend,₹${(data.spend || 0).toFixed(2)},Wallet Balance,₹${(data.walletBalance || 0).toFixed(2)}`);
+    lines.push(`Spend,${sym()}${(data.spend || 0).toFixed(2)},Wallet Balance,${sym()}${(data.walletBalance || 0).toFixed(2)}`);
     lines.push(`Avg Response Time (min),${data.responseTime?.avgMinutes || 0},Median (min),${data.responseTime?.medianMinutes || 0}`);
     lines.push('');
     lines.push('DAILY MESSAGES');
@@ -171,7 +189,7 @@ export default function AnalyticsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `analytics-${days}days-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `analytics-${range ? `${range.from}_${range.to}` : `${days}days`}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -189,16 +207,33 @@ export default function AnalyticsPage() {
       <div className="page-hero flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Analytics</h1>
-          <p className="text-gray-500 text-sm mt-1">Complete performance overview</p>
+          <p className="text-gray-500 text-sm mt-1">Complete performance overview &middot; {rangeLabel}</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex bg-gray-100 rounded-lg p-1">
             {RANGES.map(r => (
-              <button key={r.value} onClick={() => setDays(r.value)}
-                className={`px-3 py-1.5 text-sm rounded-md font-medium ${days === r.value ? 'bg-white shadow text-emerald-700' : 'text-gray-500 hover:text-gray-700'}`}>
+              <button key={r.value} onClick={() => { setRange(null); setDays(r.value); }}
+                className={`px-3 py-1.5 text-sm rounded-md font-medium ${!range && days === r.value ? 'bg-white shadow text-emerald-700' : 'text-gray-500 hover:text-gray-700'}`}>
                 {r.label}
               </button>
             ))}
+          </div>
+          <div className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 ${range ? 'border-emerald-300 bg-emerald-50' : 'border-gray-200 bg-white'}`}>
+            <input type="date" value={customFrom} max={customTo || undefined}
+              onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+              onChange={e => setCustomFrom(e.target.value)}
+              className="text-sm px-1.5 py-1 rounded border border-gray-200 text-gray-700" />
+            <span className="text-gray-400 text-xs">to</span>
+            <input type="date" value={customTo} min={customFrom || undefined}
+              onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+              onChange={e => setCustomTo(e.target.value)}
+              className="text-sm px-1.5 py-1 rounded border border-gray-200 text-gray-700" />
+            <button onClick={applyCustom} disabled={!customFrom || !customTo}
+              className="px-2.5 py-1 text-sm rounded-md bg-emerald-600 text-white font-medium disabled:opacity-40">Apply</button>
+            {range && (
+              <button onClick={() => { setRange(null); setCustomFrom(''); setCustomTo(''); }}
+                className="px-2 py-1 text-sm rounded-md text-gray-500 hover:text-gray-700">Clear</button>
+            )}
           </div>
           <button onClick={exportCSV} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700">
             <Download className="w-4 h-4" /> Export CSV
@@ -208,7 +243,7 @@ export default function AnalyticsPage() {
 
       {/* Message metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <L href="/client/chat"><StatCard title="Total Messages" value={totalMessages.toLocaleString()} icon={<Send className="w-6 h-6" />} change={`last ${days} days`} color="emerald" /></L>
+        <L href="/client/chat"><StatCard title="Total Messages" value={totalMessages.toLocaleString()} icon={<Send className="w-6 h-6" />} change={rangeLabel} color="emerald" /></L>
         <L href="/client/chat"><StatCard title="Delivery Rate" value={`${deliveryRate}%`} icon={<CheckCheck className="w-6 h-6" />} change={`${(totalDelivered + totalRead).toLocaleString()} delivered`} color="blue" /></L>
         <L href="/client/chat"><StatCard title="Read Rate" value={`${readRate}%`} icon={<Eye className="w-6 h-6" />} change={`${totalRead.toLocaleString()} read`} color="purple" /></L>
         <L href="/client/chat"><StatCard title="Fail Rate" value={`${failRate}%`} icon={<AlertCircle className="w-6 h-6" />} change={`${totalFailed.toLocaleString()} failed`} color="red" /></L>
@@ -219,7 +254,7 @@ export default function AnalyticsPage() {
         <L href="/client/contacts"><StatCard title="Contacts" value={(data?.contacts || 0).toLocaleString()} icon={<Users className="w-6 h-6" />} change={`+${data?.newContacts || 0} new`} color="blue" /></L>
         <L href="/client/chat"><StatCard title="Conversations" value={(data?.conversations?.total || 0).toLocaleString()} icon={<MessageSquare className="w-6 h-6" />} change={`${data?.conversations?.active || 0} active`} color="emerald" /></L>
         <L href="/client/ai-calling"><StatCard title="AI Calls" value={(data?.aiCalls?.total || 0).toLocaleString()} icon={<Phone className="w-6 h-6" />} change={`${data?.aiCalls?.minutes || 0} minutes`} color="purple" /></L>
-        <L href="/client/transactions"><StatCard title="Spend" value={`₹${(data?.spend || 0).toFixed(2)}`} icon={<Wallet className="w-6 h-6" />} change={`last ${days} days`} color="orange" /></L>
+        <L href="/client/transactions"><StatCard title="Spend" value={`${sym()}${(data?.spend || 0).toFixed(2)}`} icon={<Wallet className="w-6 h-6" />} change={rangeLabel} color="orange" /></L>
       </div>
 
       {/* Response time */}
@@ -522,7 +557,7 @@ export default function AnalyticsPage() {
         <L href="/client/wallet"><Card className="!p-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center"><Wallet className="w-5 h-5 text-orange-600" /></div>
-            <div><p className="text-xs text-gray-500">Wallet Balance</p><p className="text-xl font-bold text-gray-900">₹{(data?.walletBalance || 0).toFixed(2)}</p></div>
+            <div><p className="text-xs text-gray-500">Wallet Balance</p><p className="text-xl font-bold text-gray-900">{sym()}{(data?.walletBalance || 0).toFixed(2)}</p></div>
           </div>
         </Card></L>
       </div>
