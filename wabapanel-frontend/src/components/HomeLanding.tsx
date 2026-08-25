@@ -54,6 +54,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
   const navDark = L.nav === 'dark';
   const [settings, setSettings] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
+  const [currencySymbol, setCurrencySymbol] = useState('\u20b9');
   const [cycle, setCycle] = useState<'monthly' | 'quarterly' | 'yearly'>('monthly');
   const cyclePrice = (plan: any) => {
     const m = plan.price || plan.monthlyPrice || 0;
@@ -67,7 +68,11 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
 
   useEffect(() => {
     fetch(`${API}/public/site-settings`).then(r => r.json()).then(d => { if (d.success) setSettings(d.data); }).catch(() => {});
-    fetch(`${API}/plans`).then(r => r.json()).then(d => { if (d.success) setPlans(d.data || []); else if (Array.isArray(d)) setPlans(d); }).catch(() => {});
+    fetch(`${API}/plans`).then(r => r.json()).then(d => {
+      if (d.success) setPlans(d.data || []); else if (Array.isArray(d)) setPlans(d);
+      const sym = d?.currency?.symbol || (d?.currency?.code ? `${d.currency.code} ` : '');
+      if (sym) setCurrencySymbol(sym);
+    }).catch(() => {});
   }, []);
 
   const biz = settings?.business || { name: 'KKHS Media', tagline: 'WhatsApp Business Platform' };
@@ -571,7 +576,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
                   <h3 className="text-lg font-bold text-gray-900">{plan.name}</h3>
                   <p className="text-sm text-gray-400 mt-1 mb-4">{plan.description || 'Best for growing businesses'}</p>
                   <div className="mb-6">
-                    <span className="text-4xl font-extrabold text-gray-900">₹{cyclePrice(plan)}</span>
+                    <span className="text-4xl font-extrabold text-gray-900">{currencySymbol}{cyclePrice(plan)}</span>
                     <span className="text-gray-400 text-sm">/{cycleSuffix}</span>
                     {plan.trialDays > 0 && plan.price > 0 && (
                       <div className="mt-2"><span className="inline-flex items-center px-2.5 py-0.5 bg-emerald-100 text-emerald-700 text-xs font-semibold rounded-full">{plan.trialDays}-day Free Trial</span></div>
