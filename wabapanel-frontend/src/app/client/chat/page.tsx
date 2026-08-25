@@ -1,5 +1,6 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
+import { useCurrency, sym } from '@/lib/currency';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Search, Send, Paperclip, Smile, Reply,
@@ -7,7 +8,7 @@ import {
   CheckCheck, Check, Clock, AlertCircle, Image as ImageIcon, FileText,
   MessageSquare, X, UserPlus, Video, Mic, Phone, PhoneCall,
   Zap, LayoutTemplate, ClipboardList, Bot, Check as CheckIcon, PiggyBank, Plus,
-  Download , StickyNote, Trash2, Bell, Pencil, IndianRupee, Tag as TagIcon, Share2, Calendar, ShoppingBag, CheckSquare, Mail, GitBranch, MapPin, Pin,
+  Download, Loader2, StickyNote, Trash2, Bell, Pencil, IndianRupee, Tag as TagIcon, Share2, Calendar, ShoppingBag, CheckSquare, Mail, GitBranch, MapPin, Pin,
 } from 'lucide-react';
 import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
 import useBranding from '@/lib/useBranding';
@@ -17,10 +18,46 @@ import Link from 'next/link';
 import api from '@/lib/api';
 import { useCall } from '@/contexts/CallProvider';
 import { getSocket, joinConversation, leaveConversation, emitTyping } from '@/lib/socket';
-import type { Conversation, Message } from '@/types';
+import type { Conversation, Message, Contact } from '@/types';
 import Badge from '@/components/ui/Badge';
 import ImageUploadInput from '@/components/ui/ImageUploadInput';
 import toast from 'react-hot-toast';
+
+// Chat media keeps a WhatsApp-like size instead of filling the whole bubble on desktop.
+const MEDIA_BOX = 'w-auto max-w-full sm:max-w-[320px] max-h-[380px] object-contain';
+
+// Lead source chips shown in the conversation list. Plain WhatsApp (organic) gets no chip.
+const SOURCE_CHIPS: Record<string, { label: string; cls: string }> = {
+  ctwa: { label: 'CTWA (unknown)', cls: 'bg-indigo-100 text-indigo-700' },
+  ctwa_facebook: { label: 'CTWA · Facebook', cls: 'bg-blue-100 text-blue-700' },
+  ctwa_instagram: { label: 'CTWA · Instagram', cls: 'bg-pink-100 text-pink-700' },
+  facebook: { label: 'Facebook', cls: 'bg-blue-100 text-blue-700' },
+  facebook_lead: { label: 'FB Form', cls: 'bg-blue-100 text-blue-700' },
+  instagram: { label: 'Instagram', cls: 'bg-pink-100 text-pink-700' },
+  website: { label: 'Website', cls: 'bg-teal-100 text-teal-700' },
+  qr: { label: 'QR', cls: 'bg-green-100 text-green-700' },
+  form: { label: 'Form', cls: 'bg-amber-100 text-amber-700' },
+  import: { label: 'Imported', cls: 'bg-gray-100 text-gray-600' },
+  api: { label: 'API', cls: 'bg-gray-100 text-gray-600' },
+  catalog: { label: 'Catalog', cls: 'bg-purple-100 text-purple-700' },
+};
+
+const SOURCE_FILTERS: [string, string][] = [
+  ['whatsapp', 'WhatsApp (organic)'],
+  ['ctwa_facebook', 'CTWA ad - Facebook'],
+  ['ctwa_instagram', 'CTWA ad - Instagram'],
+  ['ctwa', 'CTWA ad - unknown'],
+  ['facebook', 'Facebook'],
+  ['facebook_lead', 'Facebook lead form'],
+  ['instagram', 'Instagram'],
+  ['website', 'Website'],
+  ['qr', 'QR code'],
+  ['form', 'Form'],
+  ['catalog', 'Catalog'],
+  ['api', 'API'],
+  ['import', 'Imported'],
+  ['manual', 'Added manually'],
+];
 
 interface ChatTemplate {
   _id: string; name: string; category?: string; body: string; status?: string; language?: string;
@@ -42,10 +79,68 @@ function WindowTimer({ messages, channel }: { messages: Message[]; channel: stri
   return <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 whitespace-nowrap" title="Time left in the WhatsApp 24-hour customer service window — free-form messages allowed until it closes">⏱ Closes in {h}h {mn}m</span>;
 }
 
+// Live socket payloads bypass the API, which is where the server masks numbers for
+// agents that are not allowed to see them, so the same masking is applied here.
+const maskPhoneText = (value?: string): string => {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length < 6) return String(value || '');
+  return `${digits.slice(0, 2)}${'*'.repeat(Math.max(4, digits.length - 5))}${digits.slice(-3)}`;
+};
+
+const maskConversation = (conv: Conversation): Conversation => {
+  if (!conv?.contact || typeof conv.contact === 'string') return conv;
+  const c = conv.contact as Contact & { waId?: string; profileName?: string };
+  const isNumericName = (v?: string) => !!v && !/[a-z]/i.test(v) && v.replace(/\D/g, '').length >= 8;
+  const masked: Contact & { waId?: string; profileName?: string } = {
+    ...c,
+    phone: maskPhoneText(c.phone),
+    name: isNumericName(c.name) ? maskPhoneText(c.name) : c.name,
+  };
+  if (c.waId) masked.waId = maskPhoneText(c.waId);
+  if (isNumericName(c.profileName)) masked.profileName = maskPhoneText(c.profileName);
+  return { ...conv, contact: masked };
+};
+
+// Meta shares a Messenger/Instagram user's real name only when the app has
+// Advanced Access, so a page-scoped ID is never shown as the chat title.
+const metaUserLabel = (channel: string, id: string): string =>
+  `${channel === 'instagram' ? 'Instagram' : 'Facebook'} user \u00b7 ${id.slice(-4)}`;
+
 const getContactName = (conv: Conversation): string => {
   if (!conv?.contact) return 'Unknown';
   if (typeof conv.contact === 'string') return 'Unknown';
-  return conv.contact.name || conv.contact.profileName || conv.contact.phone || conv.contact.email || 'Unknown';
+  const channel = (conv as unknown as { channel?: string })?.channel || 'whatsapp';
+  const id = conv.contact.phone || '';
+  const name = conv.contact.name || conv.contact.profileName || '';
+  if ((channel === 'facebook' || channel === 'instagram') && (!name || name === id)) {
+    return id ? metaUserLabel(channel, id) : 'Unknown';
+  }
+  return name || conv.contact.phone || conv.contact.email || 'Unknown';
+};
+
+// The Meta webhook stores events without text as a placeholder token like
+// [ig_reel]; show a readable label for those instead of the raw token.
+const META_EVENT_LABELS: Record<string, string> = {
+  ig_reel: '\ud83c\udfac Reel shared',
+  ig_story: '\ud83d\udcf8 Story shared',
+  story_mention: '\ud83d\udcf8 Mentioned you in a story',
+  'story reply': '\ud83d\udcac Replied to your story',
+  share: '\ud83d\udd17 Shared a post',
+  template: '\ud83d\udccb Shared a template',
+  fallback: '\ud83d\udd17 Shared a link',
+  audio: '\ud83c\udfa4 Voice message',
+  video: '\ud83c\udfa5 Video',
+  image: '\ud83d\uddbc\ufe0f Image',
+  file: '\ud83d\udcc4 File',
+  media: '\ud83d\udcce Attachment',
+  message: '\ud83d\udcac Message',
+  'unsupported message': '\u26a0\ufe0f Unsupported message',
+};
+
+const prettyMetaText = (text: string): string => {
+  const m = /^\[([^\]]+)\]$/.exec(text || '');
+  if (!m) return text;
+  return META_EVENT_LABELS[m[1]] || META_EVENT_LABELS[m[1].replace(/_/g, ' ')] || text;
 };
 
 const getContactPhone = (conv: Conversation): string => {
@@ -60,7 +155,10 @@ const getContactSubtitle = (conv: Conversation): string => {
   const channel = (conv as unknown as { channel?: string })?.channel || 'whatsapp';
   if (channel === 'facebook') return 'Facebook user';
   if (channel === 'instagram') return 'Instagram user';
-  return getContactPhone(conv);
+  const phone = getContactPhone(conv);
+  if (phone.endsWith('@g.us')) return 'WhatsApp group';
+  if (phone.endsWith('@lid')) return 'WhatsApp user';
+  return phone;
 };
 
 const getContactId = (conv: Conversation): string => {
@@ -84,7 +182,7 @@ const ContactAvatar = ({ conv, gradient = false, size = 40 }: { conv: Conversati
     return <img src={url} alt="" onError={() => setErr(true)} style={dim} className="rounded-full object-cover shrink-0" />;
   }
   return (
-    <div style={dim} className={`rounded-full flex items-center justify-center shrink-0 ${gradient ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold text-sm shadow-sm' : 'bg-emerald-100 text-emerald-700 font-medium'}`}>
+    <div style={dim} className={`rounded-full flex items-center justify-center shrink-0 ${gradient ? 'bg-linear-to-br from-emerald-400 to-teal-500 text-white font-semibold text-sm shadow-sm' : 'bg-emerald-100 text-emerald-700 font-medium'}`}>
       {getContactInitial(conv)}
     </div>
   );
@@ -119,7 +217,7 @@ function ChatPageInner() {
   useEffect(() => {
     aiSettingsApi.get().then(res => {
       const s = res.data.data || {};
-      setGlobalAiOn(!!s.enabled && !!s.apiKey);
+      setGlobalAiOn(!!s.enabled && (!!s.apiKey || !!s.keyConfigured));
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -158,8 +256,10 @@ function ChatPageInner() {
 
 
   const deepLinkConv = searchParams.get('conv');
+  const deepLinkContact = searchParams.get('contact');
   const deepLinkDraft = searchParams.get('draft');
   const deepLinkHandled = useRef(false);
+  const contactLinkHandled = useRef(false);
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [presets, setPresets] = useState<Array<{_id: string; name: string; body: string}>>([]);
   const [respResources, setRespResources] = useState<Array<{_id: string; title: string; content: string; category: string; shortcut: string}>>([]);
@@ -197,6 +297,7 @@ function ChatPageInner() {
   const [filter, setFilter] = useState('all');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'unread'>('newest');
   const [leadFilter, setLeadFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
   const [allTags, setAllTags] = useState<{ _id: string; name: string; color?: string }[]>([]);
   const [labelFilter, setLabelFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all');
@@ -357,6 +458,18 @@ function ChatPageInner() {
     if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
     return d.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: '2-digit' });
   };
+  const sourceChip = (conv: Conversation) => {
+    const c = conv.contact as { source?: string; sourceDetail?: string } | undefined;
+    const s = c?.source || '';
+    const meta = SOURCE_CHIPS[s];
+    if (!meta) return null;
+    return (
+      <span className={`ml-1 text-[10px] px-1 py-0.5 rounded align-middle font-medium ${meta.cls}`}
+        title={c?.sourceDetail ? `${meta.label} — ${c.sourceDetail}` : meta.label}>
+        {meta.label}
+      </span>
+    );
+  };
   const leadBadge = (conv: Conversation) => {
     const ls = (conv.contact as { leadScore?: string })?.leadScore;
     const se = (conv as { sentiment?: string }).sentiment;
@@ -443,6 +556,8 @@ function ChatPageInner() {
     return list.filter(n => n.id);
   }, [currentWorkspace]);
   const [tplVars, setTplVars] = useState<string[]>([]);
+  const [tplMediaUrl, setTplMediaUrl] = useState('');
+  const [tplMediaUploading, setTplMediaUploading] = useState(false);
   const [showNewMsg, setShowNewMsg] = useState(false);
   const [newMsgPhone, setNewMsgPhone] = useState('');
   const [newEmail, setNewEmail] = useState({ to: '', cc: '', subject: '', body: '' });
@@ -457,6 +572,23 @@ function ChatPageInner() {
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [reactPickerId, setReactPickerId] = useState<string | null>(null);
   const [presence, setPresence] = useState<{ online: boolean; lastSeen: number | null } | null>(null);
+  const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
+  const [docPreview, setDocPreview] = useState<{ url: string; name: string } | null>(null);
+  const [forwardingTo, setForwardingTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setLightbox(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
+
+  useEffect(() => {
+    if (!docPreview) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDocPreview(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [docPreview]);
 
   const handleReact = async (msg: Message, emoji: string) => {
     if (!selectedConv) return;
@@ -539,7 +671,13 @@ function ChatPageInner() {
     }
   };
 
-  const chatAiOn = selectedConv ? (!selectedConv.aiDisabled && (selectedConv.aiEnabled || globalAiOn)) : false;
+  // The API reports aiEffective (the same decision the reply path makes); the local
+  // calculation is only a fallback for panels still on an older backend.
+  const chatAiOn = selectedConv
+    ? (selectedConv.aiEffective !== undefined
+      ? selectedConv.aiEffective
+      : (!selectedConv.aiDisabled && (selectedConv.aiEnabled || globalAiOn)))
+    : false;
 
   const handleToggleAI = async (mode: 'chat' | 'call') => {
     if (!selectedConv || togglingAI) return;
@@ -548,7 +686,7 @@ function ChatPageInner() {
     try {
       await conversationApi.toggleAI(selectedConv._id, newVal, mode);
       if (mode === 'call') setSelectedConv({ ...selectedConv, aiCallEnabled: newVal });
-      else setSelectedConv({ ...selectedConv, aiEnabled: newVal, aiDisabled: !newVal });
+      else setSelectedConv({ ...selectedConv, aiEnabled: newVal, aiDisabled: !newVal, aiEffective: newVal });
     } catch { /* empty */ } finally { setTogglingAI(false); }
   };
 
@@ -573,7 +711,7 @@ function ChatPageInner() {
   useEffect(() => {
     const fetchConversations = async () => {
       try {
-        const res = await conversationApi.list({ status: filter === 'resolved' ? 'closed' : filter === 'active' ? 'active' : undefined, filter: ['unread', 'assigned', 'unassigned'].includes(filter) ? filter : undefined, lead: leadFilter !== 'all' ? leadFilter : undefined, channel: channelFilter !== 'all' ? channelFilter : undefined } as Record<string, string | undefined>);
+        const res = await conversationApi.list({ status: filter === 'resolved' ? 'closed' : filter === 'active' ? 'active' : undefined, filter: ['unread', 'assigned', 'unassigned'].includes(filter) ? filter : undefined, lead: leadFilter !== 'all' ? leadFilter : undefined, source: sourceFilter !== 'all' ? sourceFilter : undefined, channel: channelFilter !== 'all' ? channelFilter : undefined } as Record<string, string | undefined>);
         setConversations(res.data.data || []);
         convPageRef.current = 1;
         convTotalPagesRef.current = res.data.pagination?.pages || 1;
@@ -583,7 +721,7 @@ function ChatPageInner() {
       setLoadingConvs(false);
     };
     fetchConversations();
-  }, [filter, leadFilter, channelFilter]);
+  }, [filter, leadFilter, sourceFilter, channelFilter]);
 
   const loadMoreConversations = async () => {
     if (convsLoadingMore) return;
@@ -591,7 +729,7 @@ function ChatPageInner() {
     if (next > convTotalPagesRef.current) return;
     setConvsLoadingMore(true);
     try {
-      const res = await conversationApi.list({ page: next, status: filter === 'resolved' ? 'closed' : filter === 'active' ? 'active' : undefined, filter: ['unread', 'assigned', 'unassigned'].includes(filter) ? filter : undefined, lead: leadFilter !== 'all' ? leadFilter : undefined, channel: channelFilter !== 'all' ? channelFilter : undefined } as Record<string, string | number | undefined>);
+      const res = await conversationApi.list({ page: next, status: filter === 'resolved' ? 'closed' : filter === 'active' ? 'active' : undefined, filter: ['unread', 'assigned', 'unassigned'].includes(filter) ? filter : undefined, lead: leadFilter !== 'all' ? leadFilter : undefined, source: sourceFilter !== 'all' ? sourceFilter : undefined, channel: channelFilter !== 'all' ? channelFilter : undefined } as Record<string, string | number | undefined>);
       const more: Conversation[] = res.data.data || [];
       setConversations(prev => {
         const seen = new Set(prev.map(c => c._id));
@@ -610,7 +748,7 @@ function ChatPageInner() {
     api.get('/quick-replies-client').then(r => setQuickReplies(r.data.data || [])).catch(() => {});
     api.get('/preset-messages').then(r => setPresets(r.data.data || [])).catch(() => {});
     api.get('/response-resources').then(r => setRespResources((r.data.data || []).filter((x: {isActive: boolean}) => x.isActive !== false))).catch(() => {});
-    api.get('/templates').then(r => setTemplates((r.data.data || []).filter((t: {status: string}) => t.status === 'approved' || t.status === 'APPROVED'))).catch(() => {});
+    api.get('/templates', { params: { limit: 500 } }).then(r => setTemplates((r.data.data || []).filter((t: {status: string}) => t.status === 'approved' || t.status === 'APPROVED'))).catch(() => {});
     api.get('/forms').then(r => setForms(r.data.data || [])).catch(() => {});
     catalogApi.getProducts().then((r: { data: { data?: Array<{_id: string; name: string; price: number; image?: string; description?: string}> } }) => setCatalogProducts(r.data.data || [])).catch(() => {});
   }, []);
@@ -827,6 +965,30 @@ function ChatPageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversations, deepLinkConv]);
 
+  // ?contact=<id> deep link (call logs, CRM, follow-ups) — open that contact's chat
+  useEffect(() => {
+    if (contactLinkHandled.current || deepLinkConv || !deepLinkContact || !conversations.length) return;
+    contactLinkHandled.current = true;
+    const conv = conversations.find(c => {
+      const cc = c.contact as unknown as { _id?: string } | string | undefined;
+      const id = typeof cc === 'string' ? cc : cc?._id;
+      return id === deepLinkContact;
+    });
+    if (conv) {
+      loadMessages(conv);
+      if (deepLinkDraft) setMessageText(deepLinkDraft);
+      return;
+    }
+    conversationApi.startNew({ contactId: deepLinkContact }).then(r => {
+      const fetched = r.data.data;
+      if (!fetched) return;
+      setConversations(prev => prev.some(c => c._id === fetched._id) ? prev : [fetched, ...prev]);
+      loadMessages(fetched);
+      if (deepLinkDraft) setMessageText(deepLinkDraft);
+    }).catch(() => toast.error('Chat not found for this contact'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations, deepLinkContact]);
+
   // Close attach menu on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -875,7 +1037,8 @@ function ChatPageInner() {
       if (convId === selectedConv?._id) api.put(`/conversations/${convId}/read`).catch(() => {});
     };
 
-    const onConversationUpdated = (conv: Conversation) => {
+    const onConversationUpdated = (raw: Conversation) => {
+      const conv = user?.maskNumbers ? maskConversation(raw) : raw;
       let exists = false;
       setConversations((prev) => {
         exists = prev.some((c) => c._id === conv._id);
@@ -1004,13 +1167,14 @@ function ChatPageInner() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const { url, filename, mimetype } = uploadRes.data.data;
+      const name = filename || file.name;
       const type = asSticker ? 'sticker' :
                    mimetype.startsWith('image/') ? 'image' :
                    mimetype.startsWith('video/') ? 'video' :
                    mimetype.startsWith('audio/') ? 'audio' : 'document';
       const res = await conversationApi.sendMessage(selectedConv._id, {
         type,
-        media: { url, caption: asSticker ? '' : filename, mimetype },
+        media: { url, caption: asSticker ? '' : name, mimetype, mimeType: mimetype, filename: asSticker ? '' : name },
       });
       setMessages((prev) => {
         if (prev.some(m => m._id === res.data.data._id)) return prev;
@@ -1108,7 +1272,7 @@ function ChatPageInner() {
   const tplPreviewData = (t: ChatTemplate, vars: string[]) => ({
     headerType: t.header?.type,
     headerText: t.header?.content || '',
-    headerMediaUrl: t.header?.mediaUrl || '',
+    headerMediaUrl: tplMediaUrl || t.header?.mediaUrl || '',
     body: fillVars(t.body, vars),
     footer: t.footer || '',
     buttons: (t.buttons || []).map(b => ({ type: (b.type || '').toUpperCase() === 'URL' ? 'URL' : (b.type || '').toUpperCase() === 'PHONE' ? 'PHONE_NUMBER' : 'QUICK_REPLY', text: b.text })),
@@ -1124,13 +1288,30 @@ function ChatPageInner() {
     const n = countTemplateVars(template.body);
     setTplToSend(template);
     setTplVars(Array(n).fill(''));
+    setTplMediaUrl('');
+  };
+
+  const handleTplMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setTplMediaUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.post('/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setTplMediaUrl(res.data.data?.url || '');
+      toast.success('File uploaded');
+    } catch { toast.error('Upload failed'); }
+    setTplMediaUploading(false);
+    e.target.value = '';
   };
 
   const buildTplPayload = (template: ChatTemplate, vars: string[]) => {
     const components: Array<{type: string; parameters: Array<Record<string, unknown>>}> = [];
     const hType = template.header?.type;
-    if (hType && ['image', 'video', 'document'].includes(hType) && template.header?.mediaUrl) {
-      components.push({ type: 'header', parameters: [{ type: hType, [hType]: { link: template.header.mediaUrl } }] });
+    const headerMedia = tplMediaUrl || template.header?.mediaUrl || '';
+    if (hType && ['image', 'video', 'document'].includes(hType) && headerMedia) {
+      components.push({ type: 'header', parameters: [{ type: hType, [hType]: { link: headerMedia } }] });
     }
     if (vars.length) {
       components.push({ type: 'body', parameters: vars.map(v => ({ type: 'text', text: v })) });
@@ -1302,6 +1483,16 @@ function ChatPageInner() {
     }
   };
 
+  // Who sent an outbound message — the agent's name (admins can see which agent
+  // replied), or the automation that sent it.
+  const senderName = (msg: Message) => {
+    const by = msg.sentBy;
+    if (by && typeof by === 'object' && by.name) return by.name;
+    const meta = (msg as { metadata?: { source?: string; flowName?: string } }).metadata;
+    if (meta?.source === 'bot_flow') return meta.flowName ? `Bot · ${meta.flowName}` : 'Bot';
+    return '';
+  };
+
   const renderMessageContent = (msg: Message) => {
     // Email messages: show a compact card (subject + collapsible body) so a
     // long email never takes over the whole view.
@@ -1318,7 +1509,7 @@ function ChatPageInner() {
           <div className="flex items-center gap-1 mb-1 text-xs font-semibold text-orange-600">
             <Mail className="w-3.5 h-3.5" /> Email
           </div>
-          <div className="text-sm font-semibold text-gray-900 break-words mb-1">{subject}</div>
+          <div className="text-sm font-semibold text-gray-900 wrap-break-word mb-1">{subject}</div>
           <details className="group/email" open>
             <summary className="cursor-pointer text-xs text-emerald-600 hover:underline list-none select-none">
               Show / hide full email
@@ -1332,7 +1523,7 @@ function ChatPageInner() {
                 title="Email content"
               />
             ) : (
-              <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] mt-2 max-h-[60vh] overflow-y-auto border-t border-black/5 pt-2">
+              <p className="text-sm whitespace-pre-wrap wrap-break-word wrap-anywhere mt-2 max-h-[60vh] overflow-y-auto border-t border-black/5 pt-2">
                 {body.replace(/<(https?:\/\/[^>\s]+)>/g, '$1').split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
                   /^https?:\/\//.test(part)
                     ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="text-emerald-600 underline break-all">{part.length > 60 ? part.slice(0, 57) + '…' : part}</a>
@@ -1356,7 +1547,7 @@ function ChatPageInner() {
     if (storedInter && ((storedInter.buttons?.length || 0) > 0 || (storedInter.sections?.length || 0) > 0 || storedInter.ctaUrl)) {
       return (
         <div>
-          <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.text || storedInter.body || ''}</p>
+          <p className="text-sm whitespace-pre-wrap wrap-break-word wrap-anywhere">{msg.text || storedInter.body || ''}</p>
           {(storedInter.buttons?.length || 0) > 0 && (
             <div className="mt-2 space-y-1">
               {storedInter.buttons!.map((b, i) => (
@@ -1421,6 +1612,18 @@ function ChatPageInner() {
               <LayoutTemplate className="w-3 h-3" /> Template{(msg.template as { name?: string })?.name ? `: ${(msg.template as { name?: string }).name}` : ''}
             </div>
           )}
+          {msg.media?.url && /\.(mp4|webm|mov)$/i.test(msg.media.url) && (
+            <video src={msg.media.url} controls className={`rounded-lg mb-1 ${MEDIA_BOX}`} />
+          )}
+          {msg.media?.url && /\.pdf$/i.test(msg.media.url) && (
+            <a href={msg.media.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 p-2 bg-gray-100 rounded-lg mb-1 hover:bg-gray-200">
+              <FileText className="w-5 h-5 text-blue-500" />
+              <span className="text-sm underline">{msg.media.filename || 'Document'}</span>
+            </a>
+          )}
+          {msg.media?.url && !/\.(mp4|webm|mov|pdf)$/i.test(msg.media.url) && (
+            <img src={msg.media.url} alt="" onClick={() => setLightbox({ url: msg.media!.url, caption: msg.media?.caption || msg.text || '' })} className={`rounded-lg mb-1 cursor-zoom-in ${MEDIA_BOX}`} />
+          )}
           <p className="text-sm whitespace-pre-wrap">{msg.text || msg.media?.caption || (msg.template as { name?: string })?.name || ''}</p>
         </div>
       );
@@ -1429,7 +1632,8 @@ function ChatPageInner() {
     return (
       <>
         {msg.media?.url && (msg.type === 'image' || msg.type === 'sticker') && (
-          <img src={msg.media.url} alt="" className={`rounded-lg mb-1 ${msg.type === 'sticker' ? 'max-w-[140px]' : 'max-w-full'}`} />
+          <img src={msg.media.url} alt="" onClick={() => setLightbox({ url: msg.media!.url, caption: msg.media?.caption || msg.text || '' })}
+            className={`rounded-lg mb-1 cursor-zoom-in ${msg.type === 'sticker' ? 'max-w-[140px]' : MEDIA_BOX}`} />
         )}
         {(() => {
           const loc = (msg as { location?: { latitude?: number; longitude?: number; name?: string; address?: string } }).location;
@@ -1442,18 +1646,28 @@ function ChatPageInner() {
           );
         })()}
         {msg.media?.url && msg.type === 'video' && (
-          <video src={msg.media.url} controls className="rounded-lg mb-1 max-w-full" />
+          <video src={msg.media.url} controls className={`rounded-lg mb-1 ${MEDIA_BOX}`} />
         )}
         {msg.media?.url && msg.type === 'audio' && (
           <audio src={msg.media.url} controls className="w-full mb-1" />
         )}
-        {msg.media?.url && msg.type === 'document' && (
-          <a href={msg.media.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 p-2 bg-gray-100 rounded-lg mb-1 hover:bg-gray-200">
-            <FileText className="w-5 h-5 text-blue-500" />
-            <span className="text-sm underline">{msg.media.caption || 'Document'}</span>
-          </a>
-        )}
-        <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.text || msg.media?.caption || ''}</p>
+        {msg.media?.url && msg.type === 'document' && (() => {
+          const url = msg.media.url;
+          const name = msg.media.filename || msg.media.caption || 'Document';
+          const isPdf = /pdf/i.test(msg.media.mimeType || '') || /\.pdf($|\?)/i.test(url);
+          return (
+            <div className="flex items-center gap-2 p-2 bg-gray-100 rounded-lg mb-1">
+              <FileText className="w-5 h-5 text-blue-500 shrink-0" />
+              {isPdf ? (
+                <button type="button" onClick={() => setDocPreview({ url, name })} className="text-sm underline text-left break-all">{name}</button>
+              ) : (
+                <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm underline break-all">{name}</a>
+              )}
+              <a href={url} download target="_blank" rel="noopener noreferrer" title="Download" className="ml-auto shrink-0 text-gray-500 hover:text-gray-700"><Download className="w-4 h-4" /></a>
+            </div>
+          );
+        })()}
+        <p className="text-sm whitespace-pre-wrap wrap-break-word wrap-anywhere">{prettyMetaText(msg.text || msg.media?.caption || '')}</p>
         {(msg as { metadata?: { translation?: string } }).metadata?.translation && (
           <p className="text-xs italic opacity-70 mt-1 pt-1 border-t border-black/10">🌐 {(msg as { metadata?: { translation?: string } }).metadata!.translation}</p>
         )}
@@ -1478,7 +1692,8 @@ function ChatPageInner() {
   };
 
   const handleForwardMessage = async (targetConvId: string) => {
-    if (!forwardMsg) return;
+    if (!forwardMsg || forwardingTo) return;
+    setForwardingTo(targetConvId);
     try {
       if (forwardMsg.type === 'text') {
         await conversationApi.sendMessage(targetConvId, { type: 'text', text: forwardMsg.text || '' });
@@ -1489,6 +1704,7 @@ function ChatPageInner() {
       setForwardMsg(null);
       setForwardSearch('');
     } catch { toast.error('Forward failed'); }
+    setForwardingTo(null);
   };
 
   const handleBulkAction = async (action: 'close' | 'delete') => {
@@ -1523,7 +1739,7 @@ function ChatPageInner() {
   const handleSendProduct = async (product: {_id: string; name: string; price: number; description?: string}) => {
     if (!selectedConv) return;
     try {
-      const text = '*' + product.name + '*\nPrice: Rs.' + product.price + (product.description ? '\n' + product.description : '');
+      const text = '*' + product.name + '*\nPrice: ' + sym() + product.price + (product.description ? '\n' + product.description : '');
       await conversationApi.sendMessage(selectedConv._id, { type: 'text', text });
       toast.success('Product sent');
       setShowCatalog(false);
@@ -1589,7 +1805,7 @@ function ChatPageInner() {
   const isMsgChat = ['whatsapp', 'whatsapp_qr', 'telegram', 'telegram_personal', 'facebook', 'instagram'].includes(selectedChannel);
 
   const getConversationPreview = (conv: Conversation) => {
-    const text = conv.lastMessage?.text || '';
+    const text = prettyMetaText(conv.lastMessage?.text || '');
     if (text.startsWith('Campaign:')) return text;
     if (conv.lastMessage?.type === 'template') return `Template: ${text}`;
     if (conv.lastMessage?.type === 'image') return 'Image';
@@ -1692,6 +1908,13 @@ function ChatPageInner() {
               {allStages.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}
             </select>
           </div>
+          <div className="flex gap-1 mb-1">
+            <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} title="Lead source"
+              className="flex-1 min-w-0 px-2 py-1 border border-gray-200 rounded-lg text-xs text-gray-600 bg-white">
+              <option value="all">All sources</option>
+              {SOURCE_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
           <div className="flex gap-0.5 items-center">
             {['all', 'unread', 'active', 'assigned', 'unassigned', 'resolved'].map((f) => (
               <button
@@ -1758,7 +1981,7 @@ function ChatPageInner() {
                   <ContactAvatar conv={conv} size={40} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                      <p className={`text-sm font-medium truncate ${hasReminder(conv) ? 'text-red-600' : 'text-gray-900'}`}>{hasReminder(conv) && <Bell className="w-3 h-3 inline mr-1 text-red-500" />}{getContactName(conv)}{(conv as { pinnedAt?: string }).pinnedAt && <Pin className="w-3 h-3 inline ml-1 text-emerald-600 align-middle" fill="currentColor" />}{leadBadge(conv)}{(conv.status === 'closed' || (conv as { isResolved?: boolean }).isResolved) && <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white align-middle font-medium">Resolved</span>}{hasReminder(conv) && <span className="ml-1 text-[10px] text-red-500 font-normal">{new Date(reminderContacts[getContactId(conv)]).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}{(conv as { channel?: string }).channel === 'facebook' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-blue-100 text-blue-700 align-middle">FB</span> : null}{(conv as { channel?: string }).channel === 'instagram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-pink-100 text-pink-700 align-middle">IG</span> : null}{(conv as { channel?: string }).channel === 'whatsapp_qr' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-green-100 text-green-700 align-middle">QR</span> : null}{(conv as { channel?: string }).channel === 'telegram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG</span> : null}{(conv as { channel?: string }).channel === 'telegram_personal' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG-P</span> : null}{(conv as { channel?: string }).channel === 'email' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-orange-100 text-orange-700 align-middle">Email</span> : null}</p>
+                      <p className={`text-sm font-medium truncate ${hasReminder(conv) ? 'text-red-600' : 'text-gray-900'}`}>{hasReminder(conv) && <Bell className="w-3 h-3 inline mr-1 text-red-500" />}{getContactName(conv)}{(conv as { pinnedAt?: string }).pinnedAt && <Pin className="w-3 h-3 inline ml-1 text-emerald-600 align-middle" fill="currentColor" />}{leadBadge(conv)}{sourceChip(conv)}{(conv.status === 'closed' || (conv as { isResolved?: boolean }).isResolved) && <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white align-middle font-medium">Resolved</span>}{hasReminder(conv) && <span className="ml-1 text-[10px] text-red-500 font-normal">{new Date(reminderContacts[getContactId(conv)]).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}{(conv as { channel?: string }).channel === 'facebook' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-blue-100 text-blue-700 align-middle">FB</span> : null}{(conv as { channel?: string }).channel === 'instagram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-pink-100 text-pink-700 align-middle">IG</span> : null}{(conv as { channel?: string }).channel === 'whatsapp_qr' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-green-100 text-green-700 align-middle">QR</span> : null}{(conv as { channel?: string }).channel === 'telegram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG</span> : null}{(conv as { channel?: string }).channel === 'telegram_personal' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG-P</span> : null}{(conv as { channel?: string }).channel === 'email' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-orange-100 text-orange-700 align-middle">Email</span> : null}</p>
                       <span className="text-xs text-gray-400 shrink-0 ml-1">{fmtListTime(conv.updatedAt)}</span>
                     </div>
                     <div className="flex items-center justify-between mt-0.5">
@@ -2041,8 +2264,8 @@ function ChatPageInner() {
                 </button>
                 {showAssignMenu && assignMenuPos && (
                   <>
-                    <div className="fixed inset-0 z-[9998]" onClick={() => setShowAssignMenu(false)} />
-                    <div className="fixed w-56 bg-white border border-gray-200 rounded-xl shadow-xl z-[9999] py-1 max-h-64 overflow-y-auto" style={{ top: assignMenuPos.top, left: assignMenuPos.left }}>
+                    <div className="fixed inset-0 z-9998" onClick={() => setShowAssignMenu(false)} />
+                    <div className="fixed w-56 bg-white border border-gray-200 rounded-xl shadow-xl z-9999 py-1 max-h-64 overflow-y-auto" style={{ top: assignMenuPos.top, left: assignMenuPos.left }}>
                       <p className="px-3 py-1.5 text-xs font-medium text-gray-400 uppercase border-b">Assign to Agent</p>
                       {agents.length === 0 && (
                         <p className="px-3 py-2 text-sm text-gray-400">No agents available</p>
@@ -2080,8 +2303,8 @@ function ChatPageInner() {
                 </button>
                 {showPipelineMenu && pipelineMenuPos && (
                   <>
-                    <div className="fixed inset-0 z-[9998]" onClick={() => setShowPipelineMenu(false)} />
-                    <div className="fixed w-64 bg-white border border-gray-200 rounded-xl shadow-xl z-[9999] py-1 max-h-72 overflow-y-auto" style={{ top: pipelineMenuPos.top, left: pipelineMenuPos.left }}>
+                    <div className="fixed inset-0 z-9998" onClick={() => setShowPipelineMenu(false)} />
+                    <div className="fixed w-64 bg-white border border-gray-200 rounded-xl shadow-xl z-9999 py-1 max-h-72 overflow-y-auto" style={{ top: pipelineMenuPos.top, left: pipelineMenuPos.left }}>
                       {pipelines.length === 0 && (
                         <p className="px-3 py-2 text-sm text-gray-400">No pipeline found. Create one in Pipelines.</p>
                       )}
@@ -2217,7 +2440,7 @@ function ChatPageInner() {
                   || (selectedConv as unknown as { channel?: string } | null)?.channel === 'email';
                 return (
                 <div key={msg._id} id={`msg-${msg._id}`} className={`group flex min-w-0 ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'} ${matchIds.includes(msg._id) ? (matchIds[matchIdx] === msg._id ? 'rounded-lg ring-2 ring-amber-400' : 'rounded-lg ring-1 ring-amber-200') : ''}`}>
-                  <div className={`${isEmailMsg ? 'max-w-[98%] w-full' : 'max-w-[85%] sm:max-w-[70%]'} min-w-0 break-words [overflow-wrap:anywhere] rounded-xl px-4 py-2 shadow-sm ${
+                  <div className={`${isEmailMsg ? 'max-w-[98%] w-full' : 'max-w-[85%] sm:max-w-[70%]'} min-w-0 wrap-break-word wrap-anywhere rounded-xl px-4 py-2 shadow-sm ${
                     msg.direction === 'outbound' ? 'bg-[#d9fdd3] text-gray-900 rounded-br-sm' : 'bg-white text-gray-900 rounded-bl-sm'
                   }`}>
                     {msg.context?.messageId && (
@@ -2226,14 +2449,35 @@ function ChatPageInner() {
                         <div className="truncate max-w-[240px]">{msg.context.text || 'Message'}</div>
                       </div>
                     )}
+                    {msg.direction === 'outbound' && senderName(msg) && (
+                      <div className="mb-0.5 text-[11px] font-semibold text-emerald-700">{senderName(msg)}</div>
+                    )}
                     {renderMessageContent(msg)}
-                    <div className={`flex items-center justify-end gap-1 mt-1 text-gray-400`}>
-                      <span className="text-[10px]">{new Date(msg.createdAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                      {msg.direction === 'outbound' && getStatusIcon(msg.status)}
-                      <button onClick={() => setReactPickerId(reactPickerId === msg._id ? null : msg._id)} className="opacity-0 group-hover:opacity-100 ml-1 p-0.5 hover:text-emerald-600 transition-opacity" title="React"><Smile className="w-3 h-3" /></button>
-                      <button onClick={() => setReplyTo(msg)} className="opacity-0 group-hover:opacity-100 ml-1 p-0.5 hover:text-emerald-600 transition-opacity" title="Reply"><Reply className="w-3 h-3" /></button>
-                      <button onClick={() => setForwardMsg(msg)} className="opacity-0 group-hover:opacity-100 ml-1 p-0.5 hover:text-emerald-600 transition-opacity" title="Forward"><Share2 className="w-3 h-3" /></button>
-                    </div>
+                    {(() => {
+                      // Media bubbles are wide, so their action icons get a bigger hit area.
+                      const isMedia = !!msg.media?.url && msg.type !== 'text';
+                      const btn = `opacity-0 group-hover:opacity-100 ml-1 hover:text-emerald-600 transition-opacity ${isMedia ? 'p-1' : 'p-0.5'}`;
+                      const ic = isMedia ? 'w-[18px] h-[18px]' : 'w-3 h-3';
+                      return (
+                        <div className={`flex items-center justify-end gap-1 mt-1 text-gray-400`}>
+                          <span className="text-[10px]">{new Date(msg.createdAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                          {msg.direction === 'outbound' && getStatusIcon(msg.status)}
+                          <button onClick={() => setReactPickerId(reactPickerId === msg._id ? null : msg._id)} className={btn} title="React"><Smile className={ic} /></button>
+                          <button onClick={() => setReplyTo(msg)} className={btn} title="Reply"><Reply className={ic} /></button>
+                          <button onClick={() => setForwardMsg(msg)} className={btn} title="Forward"><Share2 className={ic} /></button>
+                        </div>
+                      );
+                    })()}
+                    {msg.status === 'failed' && (
+                      <div className="mt-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">
+                        <div className="flex items-center gap-1 font-medium"><AlertCircle className="w-3 h-3" /> Not delivered</div>
+                        <div className="mt-0.5">{msg.errorMessage || 'WhatsApp did not deliver this message'}</div>
+                        <div className="mt-0.5 opacity-70">
+                          Sent {new Date(msg.createdAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                          {msg.failedAt ? ` · failed ${new Date(msg.failedAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+                        </div>
+                      </div>
+                    )}
                     {msg.reactions && msg.reactions.length > 0 && (
                       <div className="flex gap-0.5 -mt-0.5">
                         {msg.reactions.map((r, i) => (
@@ -2512,6 +2756,36 @@ function ChatPageInner() {
         </div>
       )}
 
+      {/* In-panel PDF viewer */}
+      {docPreview && (
+        <div className="fixed inset-0 z-60 bg-black/90 flex flex-col">
+          <div className="flex items-center gap-2 p-3">
+            <span className="text-sm text-white/80 truncate">{docPreview.name}</span>
+            <a href={docPreview.url} download target="_blank" rel="noopener noreferrer" title="Download"
+              className="ml-auto p-2 rounded-full bg-white/10 text-white hover:bg-white/20"><Download className="w-5 h-5" /></a>
+            <button onClick={() => setDocPreview(null)} title="Close" className="p-2 rounded-full bg-white/10 text-white hover:bg-white/20"><X className="w-5 h-5" /></button>
+          </div>
+          <iframe src={docPreview.url} title={docPreview.name} className="flex-1 min-h-0 w-full bg-white" />
+        </div>
+      )}
+
+      {/* Full-screen image preview */}
+      {lightbox && (
+        <div className="fixed inset-0 z-60 bg-black/90 flex flex-col" onClick={() => setLightbox(null)}>
+          <div className="flex items-center justify-end gap-2 p-3" onClick={e => e.stopPropagation()}>
+            <a href={lightbox.url} download target="_blank" rel="noopener noreferrer" title="Download"
+              className="p-2 rounded-full bg-white/10 text-white hover:bg-white/20"><Download className="w-5 h-5" /></a>
+            <button onClick={() => setLightbox(null)} title="Close" className="p-2 rounded-full bg-white/10 text-white hover:bg-white/20"><X className="w-5 h-5" /></button>
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center px-4 pb-4">
+            <img src={lightbox.url} alt="" onClick={e => e.stopPropagation()} className="max-h-full max-w-full object-contain" />
+          </div>
+          {lightbox.caption && (
+            <div className="px-4 pb-5 text-center text-sm text-white/80 whitespace-pre-wrap">{lightbox.caption}</div>
+          )}
+        </div>
+      )}
+
       {/* Forward Message Modal */}
       {forwardMsg && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => { setForwardMsg(null); setForwardSearch(''); }}>
@@ -2524,9 +2798,10 @@ function ChatPageInner() {
             <input type="text" placeholder="Search contact..." value={forwardSearch} onChange={e => setForwardSearch(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
             <div className="flex-1 overflow-y-auto space-y-1">
               {conversations.filter(c => !forwardSearch || getContactName(c).toLowerCase().includes(forwardSearch.toLowerCase()) || getContactPhone(c).includes(forwardSearch)).map(c => (
-                <button key={c._id} onClick={() => handleForwardMessage(c._id)} className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 text-left">
+                <button key={c._id} onClick={() => handleForwardMessage(c._id)} disabled={!!forwardingTo} className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 text-left disabled:opacity-50 disabled:cursor-not-allowed">
                   <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 text-sm font-semibold">{getContactInitial(c)}</div>
                   <div className="min-w-0 flex-1"><p className="text-sm font-medium text-gray-900 truncate">{getContactName(c)}</p><p className="text-xs text-gray-500">{getContactSubtitle(c)}</p></div>
+                  {forwardingTo === c._id && <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />}
                 </button>
               ))}
             </div>
@@ -2551,7 +2826,7 @@ function ChatPageInner() {
                     {p.image ? <img src={p.image} alt="" className="w-12 h-12 rounded-lg object-cover" /> : <div className="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center"><ShoppingBag className="w-5 h-5 text-gray-400" /></div>}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-gray-900">{p.name}</p>
-                      <p className="text-xs text-emerald-600 font-semibold">Rs.{p.price}</p>
+                      <p className="text-xs text-emerald-600 font-semibold">{sym()}{p.price}</p>
                       {p.description && <p className="text-xs text-gray-500 truncate">{p.description}</p>}
                     </div>
                     <Send className="w-4 h-4 text-gray-400" />
@@ -2631,6 +2906,17 @@ function ChatPageInner() {
                       </>
                     ) : (
                       <p className="text-xs text-gray-500">This template has no variables — send it directly.</p>
+                    )}
+                    {['image', 'video', 'document'].includes(tplToSend.header?.type || '') && (
+                      <div className="border rounded-lg p-3 bg-emerald-50/40 border-emerald-100 space-y-1">
+                        <p className="text-xs font-medium text-gray-700">Header {tplToSend.header?.type} {tplToSend.header?.mediaUrl ? '— approved file is sent unless you upload another' : '— upload the file to send'}</p>
+                        <label className="inline-flex items-center gap-1.5 text-sm text-emerald-600 font-medium cursor-pointer hover:text-emerald-700">
+                          <Plus className="w-4 h-4" /> {tplMediaUploading ? 'Uploading...' : (tplMediaUrl ? 'Replace file' : 'Upload file')}
+                          <input type="file" accept={tplToSend.header?.type === 'image' ? 'image/*' : tplToSend.header?.type === 'video' ? 'video/*' : undefined} className="hidden" onChange={handleTplMediaUpload} />
+                        </label>
+                        {tplMediaUrl && <button onClick={() => setTplMediaUrl('')} className="block text-[11px] text-gray-400 hover:text-red-500">Reset to approved file</button>}
+                        <p className="text-[11px] text-gray-400">Meta approves the template text, not the media — a different file needs no re-approval.</p>
+                      </div>
                     )}
                     {waNumbers.length > 1 && (
                       <div>
@@ -2907,7 +3193,7 @@ function ChatPageInner() {
             </div>
             <div className="space-y-3 border rounded-xl p-3 bg-emerald-50/40 border-emerald-100">
               <div className="flex gap-2">
-                <input type="number" min="1" placeholder="Amount (₹)" value={payAmount} onChange={(e) => setPayAmount(e.target.value)}
+                <input type="number" min="1" placeholder={`Amount (${sym()})`} value={payAmount} onChange={(e) => setPayAmount(e.target.value)}
                   className="flex-1 px-3 py-2 border rounded-lg text-sm" />
                 <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="px-2 py-2 border rounded-lg text-sm">
                   {[['razorpay', 'Razorpay'], ['stripe', 'Stripe'], ['paypal', 'PayPal'], ['cashfree', 'Cashfree'], ['payu', 'PayU'], ['paytm', 'Paytm'], ['phonepe', 'PhonePe'], ['paystack', 'Paystack'], ['mercadopago', 'Mercado Pago']].filter(([v]) => payGateways.includes(v)).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -2954,7 +3240,7 @@ function ChatPageInner() {
               {payLinks.map(pl => (
                 <div key={pl._id} className="border rounded-lg p-3 flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-gray-900">₹{pl.amount} <span className="text-xs font-normal text-gray-400">· {pl.method === 'upi' ? 'UPI' : pl.method.charAt(0).toUpperCase() + pl.method.slice(1)}</span></p>
+                    <p className="text-sm font-semibold text-gray-900">{sym()}{pl.amount} <span className="text-xs font-normal text-gray-400">· {pl.method === 'upi' ? 'UPI' : pl.method.charAt(0).toUpperCase() + pl.method.slice(1)}</span></p>
                     {pl.description && <p className="text-xs text-gray-500">{pl.description}</p>}
                     <p className="text-[11px] text-gray-400">{new Date(pl.createdAt).toLocaleString('en-IN')}</p>
                   </div>
@@ -3098,7 +3384,7 @@ function InvoiceModal({ convId, onClose }: { convId: string; onClose: () => void
                 <input type="number" value={it.qty} min={1} onChange={e => setItems(items.map((x, j) => j === i ? { ...x, qty: Number(e.target.value) } : x))}
                   className="w-16 px-2 py-1.5 border rounded-lg text-sm" title="Qty" />
                 <input type="number" value={it.price} min={0} onChange={e => setItems(items.map((x, j) => j === i ? { ...x, price: Number(e.target.value) } : x))}
-                  className="w-24 px-2 py-1.5 border rounded-lg text-sm" title="Price (Rs.)" placeholder="Price" />
+                  className="w-24 px-2 py-1.5 border rounded-lg text-sm" title={`Price (${sym()})`} placeholder="Price" />
                 {items.length > 1 && <button onClick={() => setItems(items.filter((_, j) => j !== i))} className="text-red-400 hover:text-red-600">✕</button>}
               </div>
             ))}
@@ -3107,7 +3393,7 @@ function InvoiceModal({ convId, onClose }: { convId: string; onClose: () => void
           <div className="flex gap-3 items-center">
             <label className="text-xs text-gray-500">GST %</label>
             <input type="number" value={gst} min={0} max={28} onChange={e => setGst(Number(e.target.value))} className="w-20 px-2 py-1.5 border rounded-lg text-sm" />
-            <span className="ml-auto text-sm font-bold text-gray-800">Total: Rs. {total.toFixed(2)}</span>
+            <span className="ml-auto text-sm font-bold text-gray-800">Total: {sym()}{total.toFixed(2)}</span>
           </div>
           <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notes (optional — payment terms, validity...)"
             className="w-full px-2 py-1.5 border rounded-lg text-sm h-16 resize-y" />
@@ -3122,5 +3408,6 @@ function InvoiceModal({ convId, onClose }: { convId: string; onClose: () => void
 }
 
 export default function ChatPage() {
+  useCurrency();
   return <React.Suspense fallback={null}><ChatPageInner /></React.Suspense>;
 }
