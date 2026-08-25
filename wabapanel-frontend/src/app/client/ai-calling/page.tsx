@@ -446,13 +446,22 @@ export default function AICallingPage() {
                 </div>
               </div>
               {(editAgent?.voiceProvider || form.voiceProvider) === 'openai' ? (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Voice</label>
-                  <select value={editAgent ? (editAgent.voiceId || 'alloy') : form.voiceId}
-                    onChange={e => editAgent ? setEditAgent({ ...editAgent, voiceId: e.target.value }) : setForm({ ...form, voiceId: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-lg text-sm">
-                    {OPENAI_VOICES.map(v => <option key={v} value={v}>{v}</option>)}
-                  </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Voice</label>
+                    <select value={editAgent ? (editAgent.voiceId || 'alloy') : form.voiceId}
+                      onChange={e => editAgent ? setEditAgent({ ...editAgent, voiceId: e.target.value }) : setForm({ ...form, voiceId: e.target.value })}
+                      className="w-full px-3 py-2 border rounded-lg text-sm">
+                      {OPENAI_VOICES.map(v => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">OpenAI API Key <span className="text-xs text-emerald-600">(sk-… required for calls)</span></label>
+                    <input type="password" value={editAgent ? (editAgent.voiceApiKey || editAgent.voiceConfig?.apiKey || '') : form.voiceApiKey}
+                      onChange={e => editAgent ? setEditAgent({ ...editAgent, voiceApiKey: e.target.value, voiceConfig: { ...editAgent.voiceConfig, apiKey: e.target.value } }) : setForm({ ...form, voiceApiKey: e.target.value })}
+                      className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="sk-..." />
+                    <p className="text-xs text-gray-400 mt-1">Realtime voice needs a real OpenAI key. Without it the call rings on your phone instead of the AI.</p>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
