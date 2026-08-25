@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { Wallet, Plus, ArrowUpRight, ArrowDownLeft, CreditCard } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -19,6 +20,7 @@ interface WalletTransaction {
 }
 
 export default function BillingPage() {
+  useCurrency();
   const { currentWorkspace, user } = useAuthStore();
   const brand = useBranding();
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -190,10 +192,10 @@ export default function BillingPage() {
     { key: 'desc', title: 'Description', render: (t: WalletTransaction) => t.description },
     { key: 'amount', title: 'Amount', render: (t: WalletTransaction) => (
       <span className={t.type === 'credit' ? 'text-emerald-600 font-medium' : 'text-red-600 font-medium'}>
-        {t.type === 'credit' ? '+' : '-'}₹{t.amount.toFixed(2)}
+        {t.type === 'credit' ? '+' : '-'}{sym()}{t.amount.toFixed(2)}
       </span>
     )},
-    { key: 'balance', title: 'Balance', render: (t: WalletTransaction) => `₹${t.balance.toFixed(2)}` },
+    { key: 'balance', title: 'Balance', render: (t: WalletTransaction) => `${sym()}${t.balance.toFixed(2)}` },
     { key: 'date', title: 'Date', render: (t: WalletTransaction) => new Date(t.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) },
     { key: 'status', title: 'Status', render: (t: WalletTransaction) => <Badge variant={t.status === 'completed' ? 'success' : t.status === 'pending' ? 'warning' : 'default'}>{t.status}</Badge> },
   ];
@@ -216,7 +218,7 @@ export default function BillingPage() {
             </div>
             <div>
               <p className="text-emerald-100 text-sm">Wallet Balance</p>
-              <p className="text-2xl font-bold">₹{walletBalance.toFixed(2)}</p>
+              <p className="text-2xl font-bold">{sym()}{walletBalance.toFixed(2)}</p>
             </div>
           </div>
         </Card>
@@ -239,7 +241,7 @@ export default function BillingPage() {
             <div>
               <p className="text-gray-500 text-sm">This Month Spent</p>
               <p className="text-lg font-bold text-gray-900">
-                ₹{transactions.filter(t => t.type === 'debit' && new Date(t.createdAt).getMonth() === new Date().getMonth()).reduce((a, t) => a + t.amount, 0).toFixed(2)}
+                {sym()}{transactions.filter(t => t.type === 'debit' && new Date(t.createdAt).getMonth() === new Date().getMonth()).reduce((a, t) => a + t.amount, 0).toFixed(2)}
               </p>
             </div>
           </div>
@@ -251,7 +253,7 @@ export default function BillingPage() {
             </div>
             <div>
               <p className="text-gray-500 text-sm">Total Credits</p>
-              <p className="text-lg font-bold text-emerald-600">₹{transactions.filter(t => t.type === 'credit').reduce((a, t) => a + t.amount, 0).toFixed(2)}</p>
+              <p className="text-lg font-bold text-emerald-600">{sym()}{transactions.filter(t => t.type === 'credit').reduce((a, t) => a + t.amount, 0).toFixed(2)}</p>
             </div>
           </div>
         </Card>
@@ -262,7 +264,7 @@ export default function BillingPage() {
             </div>
             <div>
               <p className="text-gray-500 text-sm">Total Debits</p>
-              <p className="text-lg font-bold text-red-600">₹{transactions.filter(t => t.type === 'debit').reduce((a, t) => a + t.amount, 0).toFixed(2)}</p>
+              <p className="text-lg font-bold text-red-600">{sym()}{transactions.filter(t => t.type === 'debit').reduce((a, t) => a + t.amount, 0).toFixed(2)}</p>
             </div>
           </div>
         </Card>
@@ -273,7 +275,7 @@ export default function BillingPage() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <p className="text-sm text-blue-600 font-medium">Auto Top-up is ON</p>
-              <p className="text-sm text-gray-700 mt-1">₹{autoTopupStatus.amount} is added to your wallet automatically every month.</p>
+              <p className="text-sm text-gray-700 mt-1">{sym()}{autoTopupStatus.amount} is added to your wallet automatically every month.</p>
             </div>
             <Button variant="outline" onClick={cancelAutoTopup} loading={cancellingAutoTopup}>Cancel Auto Top-up</Button>
           </div>
@@ -291,7 +293,7 @@ export default function BillingPage() {
             {['500', '1000', '2000', '5000', '10000', '25000'].map(val => (
               <button key={val} onClick={() => setAmount(val)}
                 className={`p-3 rounded-lg text-center text-sm font-medium border ${amount === val ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 hover:bg-gray-50'}`}>
-                ₹{val}
+                {sym()}{val}
               </button>
             ))}
           </div>
@@ -299,12 +301,12 @@ export default function BillingPage() {
           {gateways.some(g => g.id === 'razorpay' && g.configured && g.autoRenewEnabled !== false) && !autoTopupStatus?.active && (
             <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
               <input type="checkbox" checked={autoTopup} onChange={e => setAutoTopup(e.target.checked)} className="rounded" />
-              Auto top-up ₹{amount} every month (Razorpay auto-debit) — cancel anytime
+              Auto top-up {sym()}{amount} every month (Razorpay auto-debit) — cancel anytime
             </label>
           )}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setShowTopUp(false)}>Cancel</Button>
-            <Button onClick={handleTopUp} loading={topUpLoading}>Pay ₹{amount}</Button>
+            <Button onClick={handleTopUp} loading={topUpLoading}>Pay {sym()}{amount}</Button>
           </div>
         </div>
       </Modal>
@@ -320,7 +322,7 @@ export default function BillingPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setShowGatewayPick(false)}>
           <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-bold text-gray-900 mb-1">Choose payment method</h3>
-            <p className="text-sm text-gray-500 mb-4">Wallet top-up — ₹{amount}</p>
+            <p className="text-sm text-gray-500 mb-4">Wallet top-up — {sym()}{amount}</p>
             <div className="space-y-2">
               {usableGateways.map(g => (
                 <button key={g.id}
