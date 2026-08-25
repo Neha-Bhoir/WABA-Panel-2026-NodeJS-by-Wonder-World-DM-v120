@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
+import AuthSide from '@/components/auth/AuthSide';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { useAuthStore } from '@/stores/authStore';
@@ -73,6 +74,20 @@ function LoginForm() {
 
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+  const googleError = searchParams.get('google_error');
+  const googleErrorText: Record<string, string> = {
+    disabled: 'Google login is not configured on this panel yet.',
+    nouser: `No account found for ${searchParams.get('email') || 'this Google account'}. Please sign up first or use the email you registered with.`,
+    suspended: 'This account is suspended. Please contact support.',
+    twofa: 'Two-step verification is on for this account — please sign in with your password.',
+    cancelled: 'Google sign-in was cancelled.',
+  };
+
+  const startGoogleLogin = () => {
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'https://api.wabapanel.com/api').replace(/\/$/, '');
+    window.location.href = `${apiBase}/auth/google`;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -138,13 +153,16 @@ function LoginForm() {
   const brand = useBranding();
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="text-center">{brand.logo && <img src={brand.logo} alt={brand.name} className="h-14 mx-auto mb-2" />}</div>
-          <p className="text-gray-500 mt-2">Sign in to your account</p>
+    <div className="min-h-screen flex">
+      <AuthSide />
+      <div className="flex-1 flex items-center justify-center bg-gray-50 px-4 py-10 sm:px-8">
+        <div className="w-full max-w-md">
+        <div className="text-center mb-6">
+          {brand.logo && <img src={brand.logo} alt={brand.name} className="h-12 mx-auto mb-3 lg:hidden" />}
+          <h1 className="text-2xl font-bold text-gray-900">Welcome back</h1>
+          <p className="text-gray-500 mt-1 text-sm">Sign in to your {brand.name} account</p>
         </div>
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 sm:p-8">
           {twoFA ? (
           <form onSubmit={handle2FASubmit} className="space-y-4">
             <div className="text-center mb-2">
@@ -221,6 +239,11 @@ function LoginForm() {
                 <Link href="/auth/forgot-password" className="mt-1 inline-block font-medium text-red-700 underline">Reset password to unblock now</Link>
               </div>
             )}
+            {googleError && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
+                {googleErrorText[googleError] || 'Google sign-in failed. Please try again or use your password.'}
+              </div>
+            )}
             {needsVerification && (
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
                 Your email is not verified yet.{' '}
@@ -230,6 +253,20 @@ function LoginForm() {
             <Button type="submit" className="w-full" loading={loading} disabled={blocked}>
               {blocked ? `Blocked (${fmt(blockRemaining)})` : 'Sign In'}
             </Button>
+            {brand.googleLogin && (
+              <>
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="h-px flex-1 bg-gray-200" />
+                  <span className="text-xs text-gray-400">or</span>
+                  <span className="h-px flex-1 bg-gray-200" />
+                </div>
+                <button type="button" onClick={startGoogleLogin}
+                  className="w-full flex items-center justify-center gap-2 border border-gray-300 rounded-lg py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                  <img src="https://www.google.com/favicon.ico" alt="" className="w-4 h-4" />
+                  Continue with Google
+                </button>
+              </>
+            )}
           </form>
           )}
           <p className="text-center text-sm text-gray-500 mt-6">
@@ -240,6 +277,7 @@ function LoginForm() {
           </p>
           <div className="mt-4 pt-4 border-t border-gray-100 text-center">
           </div>
+        </div>
         </div>
       </div>
     </div>
