@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { integrationApi } from '@/lib/api';
 import { Search, RefreshCw, Users } from 'lucide-react';
 
-interface LeadItem { _id: string; name: string; phone: string; email: string; tags: string[]; createdAt: string }
+interface LeadItem { _id: string; name: string; phone: string; email: string; tags: string[]; source?: string; sourceDetail?: string; createdAt: string }
 
 const SOURCE_LABELS: Record<string, string> = {
   indiamart: 'IndiaMART', justdial: 'Justdial', tradeindia: 'TradeIndia', exportersindia: 'ExportersIndia',
@@ -39,9 +39,12 @@ export default function AllLeadsPage() {
 
   useEffect(() => { load(1); }, [load]);
 
-  const sourceOf = (tags: string[]) => {
-    const t = (tags || []).find(tag => tag !== 'lead' && SOURCE_LABELS[tag]) || (tags || []).find(tag => tag !== 'lead');
-    return t ? (SOURCE_LABELS[t] || t) : '-';
+  const sourceOf = (l: LeadItem) => {
+    if (l.sourceDetail) return l.sourceDetail;
+    const tags = l.tags || [];
+    const t = tags.find(tag => tag !== 'lead' && SOURCE_LABELS[tag]) || tags.find(tag => tag !== 'lead');
+    if (t) return SOURCE_LABELS[t] || t;
+    return l.source && l.source !== 'manual' ? (SOURCE_LABELS[l.source] || l.source) : '-';
   };
 
   return (
@@ -94,7 +97,7 @@ export default function AllLeadsPage() {
                   <td className="px-4 py-3 font-medium text-gray-900">{l.name || '-'}</td>
                   <td className="px-4 py-3 text-gray-700">{l.phone}</td>
                   <td className="px-4 py-3 text-gray-500">{l.email || '-'}</td>
-                  <td className="px-4 py-3"><span className="px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs">{sourceOf(l.tags)}</span></td>
+                  <td className="px-4 py-3"><span className="px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs">{sourceOf(l)}</span></td>
                   <td className="px-4 py-3 text-gray-500">{new Date(l.createdAt).toLocaleString()}</td>
                 </tr>
               ))}
