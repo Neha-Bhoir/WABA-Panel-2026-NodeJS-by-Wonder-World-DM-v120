@@ -10,7 +10,7 @@ import Badge from '@/components/ui/Badge';
 import { adminApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 
-interface AdminUser { _id: string; name: string; email: string; role: string; status: string; plan?: { name: string }; phone?: string; createdAt: string; }
+interface AdminUser { _id: string; name: string; email: string; role: string; status: string; plan?: { name: string }; phone?: string; createdAt: string; isProtected?: boolean; }
 
 export default function UsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -67,10 +67,15 @@ export default function UsersPage() {
     { key: 'actions', title: '', render: (u: AdminUser) => (
       <div className="flex gap-1">
         <button onClick={() => { setEditUser(u); setForm({ name: u.name, email: u.email, password: '', role: u.role, status: u.status }); setShowModal(true); }} className="p-1 hover:bg-gray-100 rounded"><Edit className="w-4 h-4 text-gray-400" /></button>
-        <button onClick={() => handleToggleStatus(u._id, u.status)} className="p-1 hover:bg-gray-100 rounded" title={u.status === 'active' ? 'Suspend' : 'Activate'}>
-          {u.status === 'active' ? <Ban className="w-4 h-4 text-yellow-500" /> : <CheckCircle className="w-4 h-4 text-emerald-500" />}
-        </button>
-        <button onClick={() => handleDelete(u._id)} className="p-1 hover:bg-red-50 rounded"><Trash2 className="w-4 h-4 text-red-400" /></button>
+        {/* The main super admin cannot be suspended or deleted — losing it locks everyone out. */}
+        {!u.isProtected && (
+          <>
+            <button onClick={() => handleToggleStatus(u._id, u.status)} className="p-1 hover:bg-gray-100 rounded" title={u.status === 'active' ? 'Suspend' : 'Activate'}>
+              {u.status === 'active' ? <Ban className="w-4 h-4 text-yellow-500" /> : <CheckCircle className="w-4 h-4 text-emerald-500" />}
+            </button>
+            <button onClick={() => handleDelete(u._id)} className="p-1 hover:bg-red-50 rounded"><Trash2 className="w-4 h-4 text-red-400" /></button>
+          </>
+        )}
       </div>
     )},
   ];
