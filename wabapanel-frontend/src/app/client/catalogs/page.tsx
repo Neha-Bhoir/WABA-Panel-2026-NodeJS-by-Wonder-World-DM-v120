@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { Plus, Package, Image, RefreshCw, Link2, Share2, Search } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -13,19 +14,20 @@ import { catalogApi, contactApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 
 interface Product {
-  _id: string; name: string; description: string; price: number; currency: string;
+  _id: string; name: string; description: string; price: number; taxRate?: number; taxName?: string; currency: string;
   category: string; imageUrl: string; images?: string[]; status: string; sku: string; stock: number;
 }
 
 interface ShareContact { _id: string; name: string; phone: string }
 
 export default function CatalogsPage() {
+  useCurrency();
   const { currentWorkspace } = useAuthStore();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState<Product | null>(null);
-  const [form, setForm] = useState({ name: '', description: '', price: '', currency: 'INR', category: '', imageUrl: '', sku: '', stock: '' });
+  const [form, setForm] = useState({ name: '', description: '', price: '', taxRate: '', taxName: 'GST', currency: 'INR', category: '', imageUrl: '', sku: '', stock: '' });
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [shareProduct, setShareProduct] = useState<Product | 'catalog' | null>(null);
@@ -89,7 +91,7 @@ export default function CatalogsPage() {
     setSubmitting(true);
 
     try {
-      const payload = { ...form, price: Number(form.price), stock: Number(form.stock), images: form.imageUrl ? [form.imageUrl] : [] };
+      const payload = { ...form, price: Number(form.price), taxRate: Number(form.taxRate) || 0, stock: Number(form.stock), images: form.imageUrl ? [form.imageUrl] : [] };
       if (editItem) await catalogApi.updateProduct(editItem._id, payload);
       else await catalogApi.createProduct(payload);
       toast.success(editItem ? 'Updated' : 'Created'); setShowModal(false); fetch();
@@ -104,7 +106,7 @@ export default function CatalogsPage() {
           <Button variant="outline" icon={<Link2 className="w-4 h-4" />} onClick={copyLink}>Copy Link</Button>
           <Button variant="outline" icon={<Share2 className="w-4 h-4" />} onClick={() => openShare('catalog')}>Share Catalogue</Button>
           <Button variant="outline" icon={<RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />} onClick={handleSync} loading={syncing}>Sync to WhatsApp</Button>
-          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditItem(null); setForm({ name: '', description: '', price: '', currency: 'INR', category: '', imageUrl: '', sku: '', stock: '' }); setShowModal(true); }}>Add Product</Button>
+          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditItem(null); setForm({ name: '', description: '', price: '', taxRate: '', taxName: 'GST', currency: 'INR', category: '', imageUrl: '', sku: '', stock: '' }); setShowModal(true); }}>Add Product</Button>
         </div>
       </div>
 
@@ -124,11 +126,11 @@ export default function CatalogsPage() {
                 </div>
                 <p className="text-xs text-gray-500 line-clamp-2 mb-2">{p.description}</p>
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-emerald-600">₹{p.price}</span>
+                  <span className="font-semibold text-emerald-600">{sym()}{p.price}{p.taxRate ? <span className="text-xs font-normal text-gray-400"> + {p.taxRate}% {p.taxName || 'GST'}</span> : null}</span>
                   <span className="text-xs text-gray-400">Stock: {p.stock}</span>
                 </div>
                 <div className="flex gap-1 mt-3">
-                  <button onClick={() => { setEditItem(p); setForm({ name: p.name, description: p.description, price: String(p.price), currency: p.currency, category: p.category, imageUrl: p.imageUrl || p.images?.[0] || '', sku: p.sku, stock: String(p.stock) }); setShowModal(true); }} className="flex-1 text-center py-1.5 text-sm bg-gray-50 hover:bg-gray-100 rounded text-gray-600">Edit</button>
+                  <button onClick={() => { setEditItem(p); setForm({ name: p.name, description: p.description, price: String(p.price), taxRate: p.taxRate ? String(p.taxRate) : '', taxName: p.taxName || 'GST', currency: p.currency, category: p.category, imageUrl: p.imageUrl || p.images?.[0] || '', sku: p.sku, stock: String(p.stock) }); setShowModal(true); }} className="flex-1 text-center py-1.5 text-sm bg-gray-50 hover:bg-gray-100 rounded text-gray-600">Edit</button>
                   <button onClick={() => openShare(p)} className="px-3 py-1.5 text-sm bg-emerald-50 hover:bg-emerald-100 rounded text-emerald-600 inline-flex items-center gap-1"><Share2 className="w-3.5 h-3.5" />Share</button>
                   <button onClick={() => { if (confirm('Delete?')) catalogApi.deleteProduct(p._id).then(() => { fetch(); toast.success('Product deleted'); }).catch(() => toast.error('Delete failed')); }} className="px-3 py-1.5 text-sm bg-red-50 hover:bg-red-100 rounded text-red-600">Delete</button>
                 </div>
@@ -150,6 +152,11 @@ export default function CatalogsPage() {
             <Input label="Currency" value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} />
             <Input label="Stock" type="number" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} />
           </div>
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Tax %" type="number" value={form.taxRate} onChange={e => setForm({ ...form, taxRate: e.target.value })} placeholder="e.g. 18 (0 = no tax)" />
+            <Input label="Tax name" value={form.taxName} onChange={e => setForm({ ...form, taxName: e.target.value })} placeholder="GST" />
+          </div>
+          <p className="text-xs text-gray-400 -mt-2">Tax is added on top of the price at checkout and shown on the order invoice.</p>
           <Input label="Category" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} />
           <ImageUploadInput label="Product Image" value={form.imageUrl} onChange={v => setForm({ ...form, imageUrl: v })} hint="Recommended: 600x600px square JPG/PNG" folder="products" />
           <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button><Button onClick={handleSave}>Save</Button></div>
