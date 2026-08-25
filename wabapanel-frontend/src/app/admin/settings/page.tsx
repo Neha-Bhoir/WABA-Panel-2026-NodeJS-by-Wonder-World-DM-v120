@@ -19,7 +19,6 @@ interface SystemSettings {
   aws: { accessKeyId: string; secretAccessKey: string; region: string; bucket: string; };
   limits: { maxFileSize: string; maxGroupSize: string; maxBroadcastSize: string; };
   wallet: { enabled: boolean; minTopUp: string; maxTopUp: string; };
-  maintenance: { enabled: boolean; message: string; };
   invoice: { companyName: string; address: string; gstin: string; phone: string; email: string; footerNote: string; };
 }
 
@@ -33,7 +32,6 @@ const defaultSettings: SystemSettings = {
   aws: { accessKeyId: '', secretAccessKey: '', region: 'ap-south-1', bucket: '' },
   limits: { maxFileSize: '16', maxGroupSize: '256', maxBroadcastSize: '10000' },
   wallet: { enabled: true, minTopUp: '100', maxTopUp: '100000' },
-  maintenance: { enabled: false, message: 'We are currently performing maintenance. Please try again later.' },
   invoice: { companyName: '', address: '', gstin: '', phone: '', email: '', footerNote: '' },
 };
 
@@ -236,6 +234,25 @@ export default function AdminSettingsPage() {
         </Card>
       </div>
     )},
+    { key: 'google', label: 'Google Login', content: (
+      <Card>
+        <div className="space-y-4 max-w-xl">
+          <p className="text-sm text-gray-500">
+            Paste a Google OAuth client here to show a &quot;Continue with Google&quot; button on the login page.
+            Leave both fields empty to keep Google login switched off. Only accounts that already exist on this
+            panel can sign in with Google — it never creates a new account.
+          </p>
+          <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-600">
+            <p className="font-medium text-gray-700 mb-1">Authorised redirect URI (paste this in Google Cloud Console)</p>
+            <code className="break-all">{(process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')}/auth/google/callback</code>
+          </div>
+          <Input label="Google Client ID" value={settings.google.clientId} onChange={e => updateField('google', 'clientId', e.target.value)} autoComplete="off" />
+          <Input label="Google Client Secret" type="password" value={settings.google.clientSecret} onChange={e => updateField('google', 'clientSecret', e.target.value)} autoComplete="off" />
+          <Input label="Google Analytics ID (optional)" value={settings.google.analyticsId} onChange={e => updateField('google', 'analyticsId', e.target.value)} autoComplete="off" />
+          <Button onClick={() => handleSave('google')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
+        </div>
+      </Card>
+    )},
     { key: 'aws', label: 'AWS S3', content: (
       <Card>
         <div className="space-y-4 max-w-lg">
@@ -267,18 +284,6 @@ export default function AdminSettingsPage() {
           <Input label="Min Top-up (₹)" type="number" value={settings.wallet.minTopUp} onChange={e => updateField('wallet', 'minTopUp', e.target.value)} />
           <Input label="Max Top-up (₹)" type="number" value={settings.wallet.maxTopUp} onChange={e => updateField('wallet', 'maxTopUp', e.target.value)} />
           <Button onClick={() => handleSave('wallet')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
-        </div>
-      </Card>
-    )},
-    { key: 'maintenance', label: 'Maintenance', content: (
-      <Card>
-        <div className="space-y-4 max-w-lg">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={settings.maintenance.enabled} onChange={e => updateField('maintenance', 'enabled', e.target.checked)} className="rounded text-emerald-600" />
-            Enable Maintenance Mode
-          </label>
-          <Textarea label="Maintenance Message" value={settings.maintenance.message} onChange={e => updateField('maintenance', 'message', e.target.value)} />
-          <Button onClick={() => handleSave('maintenance')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
         </div>
       </Card>
     )},
