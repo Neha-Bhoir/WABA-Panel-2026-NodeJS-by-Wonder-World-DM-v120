@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { Plus, Trash2, Edit, Target, TrendingUp, MousePointer, DollarSign, Pause, Play, RefreshCw, AlertCircle, Upload, X, Image as ImageIcon, Video, Eye, ChevronDown } from 'lucide-react';
 import api, { workspaceApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
@@ -113,6 +114,7 @@ const labelClass = "block text-sm font-medium text-gray-700 mb-1";
 const sectionClass = "border border-gray-200 rounded-lg p-4 space-y-3";
 
 export default function CTWAAdsPage() {
+  useCurrency();
   const [ads, setAds] = useState<CTWAAd[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -423,8 +425,8 @@ export default function CTWAAdsPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: 'Total Budget', value: `₹${totalBudget.toLocaleString()}`, icon: <DollarSign className="w-5 h-5 text-emerald-600" />, bg: 'bg-emerald-50' },
-          { label: 'Total Spent', value: `₹${totalSpent.toLocaleString()}`, icon: <TrendingUp className="w-5 h-5 text-blue-600" />, bg: 'bg-blue-50' },
+          { label: 'Total Budget', value: `${sym()}${totalBudget.toLocaleString()}`, icon: <DollarSign className="w-5 h-5 text-emerald-600" />, bg: 'bg-emerald-50' },
+          { label: 'Total Spent', value: `${sym()}${totalSpent.toLocaleString()}`, icon: <TrendingUp className="w-5 h-5 text-blue-600" />, bg: 'bg-blue-50' },
           { label: 'Total Clicks', value: totalClicks.toLocaleString(), icon: <MousePointer className="w-5 h-5 text-purple-600" />, bg: 'bg-purple-50' },
           { label: 'Conversions', value: totalConversions.toLocaleString(), icon: <Target className="w-5 h-5 text-orange-600" />, bg: 'bg-orange-50' },
         ].map((stat) => (
@@ -509,8 +511,8 @@ export default function CTWAAdsPage() {
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[ad.status] || 'bg-gray-100 text-gray-600'}`}>{ad.status}</span>
                     </td>
-                    <td className="px-4 py-3 text-right">₹{(ad.budget || 0).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right">₹{(ad.spent || 0).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">{sym()}{(ad.budget || 0).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">{sym()}{(ad.spent || 0).toLocaleString()}</td>
                     <td className="px-4 py-3 text-right">{(ad.impressions || 0).toLocaleString()}</td>
                     <td className="px-4 py-3 text-right">{(ad.clicks || 0).toLocaleString()}</td>
                     <td className="px-4 py-3 text-right">{ad.impressions > 0 ? ((ad.clicks / ad.impressions) * 100).toFixed(2) + '%' : '0%'}</td>
@@ -578,7 +580,7 @@ export default function CTWAAdsPage() {
               <div className="mt-3 text-[11px] text-gray-500 space-y-0.5">
                 <p>Targeting: {previewAd.targeting?.ageMin || 18}-{previewAd.targeting?.ageMax || 65}, {previewAd.targeting?.gender || 'all'}{previewAd.targeting?.locations?.length ? ', ' + previewAd.targeting.locations.join(', ') : ''}</p>
                 {previewAd.targeting?.interests?.length ? <p>Interests: {previewAd.targeting.interests.join(', ')}</p> : null}
-                <p>Budget: ₹{(previewAd.budget || 0).toLocaleString()} {previewAd.budgetType === 'lifetime' ? 'lifetime' : '/day'}</p>
+                <p>Budget: {sym()}{(previewAd.budget || 0).toLocaleString()} {previewAd.budgetType === 'lifetime' ? 'lifetime' : '/day'}</p>
               </div>
             </div>
           </div>
@@ -681,7 +683,7 @@ export default function CTWAAdsPage() {
                         </select>
                       </div>
                       <div>
-                        <label className={labelClass}>Budget Amount (₹)</label>
+                        <label className={labelClass}>Budget Amount ({sym()})</label>
                         <input type="number" value={form.budget} onChange={e => setForm({ ...form, budget: Number(e.target.value) })} className={inputClass} min="0" />
                       </div>
                     </div>
@@ -696,7 +698,7 @@ export default function CTWAAdsPage() {
                       </div>
                       {form.bidStrategy !== 'lowest_cost' && (
                         <div>
-                          <label className={labelClass}>Bid Amount (₹)</label>
+                          <label className={labelClass}>Bid Amount ({sym()})</label>
                           <input type="number" value={form.bidAmount} onChange={e => setForm({ ...form, bidAmount: Number(e.target.value) })} className={inputClass} min="0" />
                         </div>
                       )}
