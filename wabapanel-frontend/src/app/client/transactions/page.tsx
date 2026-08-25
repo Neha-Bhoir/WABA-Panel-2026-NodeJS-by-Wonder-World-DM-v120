@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect } from "react";
+import { useCurrency, sym } from '@/lib/currency';
 import { Trash2 } from "lucide-react";
 import { paymentApi } from "@/lib/api";
 import toast from "react-hot-toast";
@@ -7,6 +8,7 @@ import toast from "react-hot-toast";
 interface Transaction { _id: string; amount: number; currency: string; gateway: string; status: string; plan: string | { name?: string }; type: string; createdAt: string; }
 
 export default function TransactionsPage() {
+  useCurrency();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
@@ -74,7 +76,7 @@ export default function TransactionsPage() {
         </div>
         <div className="bg-white rounded-xl shadow-sm border p-5">
           <p className="text-sm text-gray-500">Total Spent</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-1">&#8377;{transactions.filter(t => t.status === "completed").reduce((s, t) => s + (t.amount || 0), 0).toFixed(2)}</p>
+          <p className="text-2xl font-bold text-emerald-600 mt-1">{sym()}{transactions.filter(t => t.status === "completed").reduce((s, t) => s + (t.amount || 0), 0).toFixed(2)}</p>
         </div>
         <div className="bg-white rounded-xl shadow-sm border p-5">
           <p className="text-sm text-gray-500">Completed</p>
@@ -120,7 +122,7 @@ export default function TransactionsPage() {
                 <td className="px-6 py-4 text-sm">{planLabel(t.plan)}</td>
                 <td className="px-6 py-4 text-sm capitalize">{t.gateway || "-"}</td>
                 <td className="px-6 py-4"><span className={`px-2 py-1 text-xs rounded-full ${statusColors[t.status] || "bg-gray-100"}`}>{t.status}</span></td>
-                <td className="px-6 py-4 text-right font-medium">&#8377;{(t.amount || 0).toFixed(2)}</td>
+                <td className="px-6 py-4 text-right font-medium">{sym()}{(t.amount || 0).toFixed(2)}</td>
                 <td className="px-6 py-4 text-right">{t.status === "completed" ? (
                   <button onClick={() => downloadInvoice(t._id)} className="text-emerald-600 hover:text-emerald-800 text-sm font-medium">Download</button>
                 ) : <span className="text-gray-300 text-sm">-</span>}</td>
