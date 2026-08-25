@@ -29,7 +29,21 @@ export default function QrCampaignsPage() {
   const [reportTarget, setReportTarget] = useState<{ id: string; name: string } | null>(null);
 
   const parseNumbers = (text: string) =>
-    Array.from(new Set(text.split(/[\s,;|]+/).map(n => n.replace(/\D/g, '')).filter(n => n.length >= 10)));
+    Array.from(new Set(text.split(/[\n\r,;|\t]+/).flatMap(line => {
+      if (!line.trim()) return [];
+      const digits = line.replace(/\D/g, '').replace(/^0+/, '');
+      // A whole entry is one number (spaces/brackets inside it are fine);
+      // an over-long entry means several numbers share the line, so split it.
+      if (digits.length >= 10 && digits.length <= 15) return [digits];
+      return line.split(/\s+/)
+        .map(p => p.replace(/\D/g, '').replace(/^0+/, ''))
+        .filter(p => p.length >= 10 && p.length <= 15);
+    })));
+
+  // Entries that were dropped (wrong length, non-numeric or duplicate), so a
+  // pasted list never loses numbers silently.
+  const ignoredCount = (text: string) =>
+    Math.max(0, text.split(/[\n\r,;|\t]+/).filter(t => t.trim()).length - parseNumbers(text).length);
 
   const handleCsvUpload = (file: File) => {
     const reader = new FileReader();
@@ -218,7 +232,7 @@ export default function QrCampaignsPage() {
                   <Plus className="w-4 h-4" /> Upload CSV
                   <input type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvUpload(f); e.target.value = ''; }} />
                 </label>
-                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers</span>
+                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers{ignoredCount(numbersText) > 0 ? ` · ${ignoredCount(numbersText)} ignored (invalid/duplicate)` : ''}</span>
               </div>
               <p className="text-xs text-gray-400">New numbers are saved as contacts automatically and messaged via the QR channel.</p>
             </div>
