@@ -2,7 +2,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import useBranding from '@/lib/useBranding';
-import ThemePicker from './ThemePicker';
 import { usePathname } from 'next/navigation';
 import {
   ArrowLeft, LayoutDashboard, BarChart3, Users, Tags, Layers, Milestone,
@@ -11,7 +10,7 @@ import {
   Receipt, Settings, Kanban, CalendarCheck, ChevronDown, ChevronRight,
   Menu, X, LogOut, Database, FileDown, MessageCircle, ImageIcon, Wrench, BookOpen,
   Megaphone, Wallet, Palette, Brain, Plug, Sparkles, PiggyBank, Shield,
-  Search, Puzzle, LifeBuoy, QrCode, History, PhoneCall,
+  Search, Puzzle, LifeBuoy, QrCode, History, PhoneCall, ArrowRightLeft,
 } from 'lucide-react';
 import { FaWhatsapp, FaInstagram, FaFacebook, FaTelegram, FaEnvelope } from 'react-icons/fa';
 import { useAuthStore } from '@/stores/authStore';
@@ -34,6 +33,7 @@ const FEATURE_KEY_MAP: Record<string, string> = {
   '/client/smart-broadcast': 'smart_broadcast',
   '/client/media-library': 'media_library',
   '/client/ctwa-ads': 'ctwa_ads',
+  '/client/tracked-links': 'contacts',
   '/client/save-money/templates': 'preset_templates',
   '/client/save-money/campaigns': 'preset_campaigns',
   '/client/save-money/qr-campaigns': 'preset_campaigns',
@@ -68,6 +68,7 @@ const FEATURE_KEY_MAP: Record<string, string> = {
   '/client/response-resources': 'quick_replies',
   '/client/badges': 'contacts',
   '/client/drips': 'drip_campaigns',
+  '/client/sequence-campaigns': 'drip_campaigns',
   '/client/settings': 'settings',
   '/client/toolset': 'settings',
   '/client/wallet': 'wallet',
@@ -107,6 +108,7 @@ const navItems: NavItem[] = [
       { label: 'Broadcast', href: '/client/broadcasts', icon: <Send className="w-4 h-4" /> },
       { label: 'Smart Broadcast', href: '/client/smart-broadcast', icon: <Zap className="w-4 h-4" /> },
       { label: 'Drip Campaigns', href: '/client/save-money/drip', icon: <Clock className="w-4 h-4" /> },
+      { label: 'Sequence Campaigns', href: '/client/sequence-campaigns', icon: <Layers className="w-4 h-4" /> },
     ],
   },
   {
@@ -126,8 +128,9 @@ const navItems: NavItem[] = [
       { label: 'Segments', href: '/client/segments', icon: <Layers className="w-4 h-4" /> },
       { label: 'Labels', href: '/client/tags', icon: <Tags className="w-4 h-4" /> },
       { label: 'Stage/Pipeline', href: '/client/stages', icon: <Milestone className="w-4 h-4" /> },
-      { label: 'Data Fields', href: '/client/data-fields', icon: <Database className="w-4 h-4" /> },
+      { label: 'Custom Fields', href: '/client/data-fields', icon: <Database className="w-4 h-4" /> },
       { label: 'Import Logs', href: '/client/import-logs', icon: <FileDown className="w-4 h-4" /> },
+      { label: 'Migration', href: '/client/migration', icon: <ArrowRightLeft className="w-4 h-4" /> },
     ],
   },
   {
@@ -137,6 +140,7 @@ const navItems: NavItem[] = [
       { label: 'Lead Dashboard', href: '/client/lead-dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
       { label: 'Lead Report', href: '/client/call-center', icon: <PhoneCall className="w-4 h-4" /> },
       { label: 'CRM 360', href: '/client/crm', icon: <History className="w-4 h-4" /> },
+      { label: 'Call Logs', href: '/client/call-logs', icon: <PhoneCall className="w-4 h-4" /> },
     ],
   },
   { label: 'Pipeline Board', icon: <Kanban className="w-5 h-5" />, href: '/client/pipelines' },
@@ -148,7 +152,6 @@ const navItems: NavItem[] = [
       { label: 'Bulk AI Calls', href: '/client/bulk-calls', icon: <Phone className="w-4 h-4" /> },
       { label: 'Bot Flow Builder', href: '/client/bot-flows', icon: <Zap className="w-4 h-4" /> },
       { label: 'AI Follow-ups', href: '/client/followups', icon: <Sparkles className="w-4 h-4" /> },
-      { label: 'Flow Builder', href: '/client/automations/flows', icon: <Zap className="w-4 h-4" /> },
       { label: 'Quick Replies', href: '/client/quick-replies', icon: <MessageCircle className="w-4 h-4" /> },
       { label: 'Keyword Triggers', href: '/client/keywords', icon: <Keyboard className="w-4 h-4" /> },
       { label: 'Appointments', href: '/client/appointments', icon: <CalendarCheck className="w-4 h-4" /> },
@@ -179,8 +182,7 @@ const navItems: NavItem[] = [
     label: 'Settings',
     icon: <Settings className="w-5 h-5" />,
     children: [
-      { label: 'Organization Teams', href: '/client/teams', icon: <Users className="w-4 h-4" /> },
-      { label: 'Agents', href: '/client/agents', icon: <UserPlus className="w-4 h-4" /> },
+      { label: 'Teams & Agents', href: '/client/agents', icon: <UserPlus className="w-4 h-4" /> },
       { label: 'Integrations', href: '/client/integrations', icon: <Puzzle className="w-4 h-4" /> },
       { label: 'Chat Appearance', href: '/client/chat-appearance', icon: <Palette className="w-4 h-4" /> },
       { label: 'AI Settings', href: '/client/ai-settings', icon: <Brain className="w-4 h-4" /> },
@@ -202,6 +204,7 @@ const navItems: NavItem[] = [
   },
   { label: 'Media Library', icon: <ImageIcon className="w-5 h-5" />, href: '/client/media-library' },
   { label: 'CTWA Ads', icon: <Megaphone className="w-5 h-5" />, href: '/client/ctwa-ads' },
+  { label: 'Lead Source Links & QR', icon: <QrCode className="w-5 h-5" />, href: '/client/tracked-links' },
   { label: 'Instagram Auto DM', icon: <FaInstagram className="w-5 h-5 text-pink-600" />, href: '/client/instagram-auto-dm' },
   { label: 'API & Developers', icon: <Plug className="w-5 h-5" />, href: '/client/api-docs' },
   { label: 'Support', icon: <LifeBuoy className="w-5 h-5" />, href: '/client/support' },
@@ -237,6 +240,7 @@ const ADMIN_FEATURE_MAP: Record<string, string> = {
   '/client/broadcasts': 'broadcasts',
   '/client/smart-broadcast': 'smartBroadcast',
   '/client/save-money/drip': 'drips',
+  '/client/sequence-campaigns': 'sequenceCampaigns',
   '/client/followups': 'followups',
   '/client/bot-flows': 'botFlows',
   '/client/automations': 'automations',
@@ -252,9 +256,11 @@ const ADMIN_FEATURE_MAP: Record<string, string> = {
   '/client/orders': 'ecommerce',
   '/client/short-links': 'shortLinks',
   '/client/pipelines': 'crm',
-  '/client/crm': 'crm',
-  '/client/call-center': 'crm',
-  '/client/lead-dashboard': 'crm',
+  '/client/crm': 'leadCrm',
+  '/client/call-center': 'leadCrm',
+  '/client/call-logs': 'callLogs',
+  '/client/migration': 'migration',
+  '/client/lead-dashboard': 'leadCrm',
   '/client/analytics': 'analytics',
   '/client/teams': 'teams',
   '/client/agents': 'teams',
@@ -264,6 +270,7 @@ const ADMIN_FEATURE_MAP: Record<string, string> = {
   '/client/bulk-calls': 'aiCalling',
   '/client/knowledge-base': 'knowledgeBase',
   '/client/ctwa-ads': 'ctwaAds',
+  '/client/tracked-links': 'trackedLinks',
   '/client/api-docs': 'apiAccess',
 };
 
@@ -411,9 +418,6 @@ export default function ClientSidebar() {
         <div className="relative flex items-center justify-center min-h-[3rem]">
           <div className="flex items-center justify-center gap-2 min-w-0">
             {brand.logo ? <img src={brand.logo} alt={brand.name} className="max-w-full w-auto h-auto max-h-12 object-contain mx-auto" /> : <h1 className="text-xl font-bold text-emerald-600 truncate">{brand.name}</h1>}
-          </div>
-          <div className="absolute right-0 top-1/2 -translate-y-1/2">
-            <ThemePicker />
           </div>
         </div>
       </div>
