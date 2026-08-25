@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { useRouter } from 'next/navigation';
 import { crmApi } from '@/lib/api';
 import Button from '@/components/ui/Button';
@@ -45,6 +46,7 @@ const PRESETS: { k: string; label: string }[] = [
 ];
 
 export default function LeadDashboardPage() {
+  useCurrency();
   const router = useRouter();
   const [preset, setPreset] = useState('30d');
   const [from, setFrom] = useState(presetRange('30d').from);
@@ -83,7 +85,7 @@ export default function LeadDashboardPage() {
     { label: 'Open Leads', value: data.openLeads, icon: <MessageCircle className="w-5 h-5" />, color: 'bg-emerald-50 text-emerald-600', onClick: () => drill({}) },
     { label: 'Closed', value: data.closedTotal, icon: <XCircle className="w-5 h-5" />, color: 'bg-gray-100 text-gray-600', onClick: () => drill({}) },
     { label: 'Won', value: data.wonCount, icon: <Trophy className="w-5 h-5" />, color: 'bg-amber-50 text-amber-600', onClick: () => drill({}) },
-    { label: 'Deal Value', value: `₹${data.totalValue.toLocaleString('en-IN')}`, icon: <IndianRupee className="w-5 h-5" />, color: 'bg-green-50 text-green-600' },
+    { label: 'Deal Value', value: `${sym()}${data.totalValue.toLocaleString('en-IN')}`, icon: <IndianRupee className="w-5 h-5" />, color: 'bg-green-50 text-green-600' },
     { label: 'Items Ordered', value: data.totalItems, icon: <Package className="w-5 h-5" />, color: 'bg-purple-50 text-purple-600' },
     { label: 'Messages In', value: data.msgIn, icon: <CheckCircle2 className="w-5 h-5" />, color: 'bg-sky-50 text-sky-600' },
     { label: 'Messages Out', value: data.msgOut, icon: <CheckCircle2 className="w-5 h-5" />, color: 'bg-indigo-50 text-indigo-600' },
