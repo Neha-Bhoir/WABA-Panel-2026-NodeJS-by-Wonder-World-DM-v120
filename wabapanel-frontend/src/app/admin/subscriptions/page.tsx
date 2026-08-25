@@ -31,6 +31,7 @@ export default function SubscriptionsPage() {
   const [vendors, setVendors] = useState<{_id: string; name: string; email: string}[]>([]);
   const [plans, setPlans] = useState<{_id: string; name: string; price: number; interval: string}[]>([]);
   const [form, setForm] = useState({ vendorId: '', planId: '', endDate: '', autoRenew: false, notes: '', status: 'active' });
+  const [baseSymbol, setBaseSymbol] = useState('\u20b9');
 
   const fetchSubs = async () => {
     try {
@@ -50,6 +51,13 @@ export default function SubscriptionsPage() {
 
   useEffect(() => { fetchSubs(); }, [search, filter]);
   useEffect(() => { fetchVendorsAndPlans(); }, []);
+  useEffect(() => {
+    adminApi.getCurrencies().then(r => {
+      const def = (r.data.data || []).find((c: { isDefault?: boolean }) => c.isDefault) as { symbol?: string; code?: string } | undefined;
+      const sym = def?.symbol || (def?.code ? `${def.code} ` : '');
+      if (sym) setBaseSymbol(sym);
+    }).catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     try {
@@ -94,6 +102,7 @@ export default function SubscriptionsPage() {
   };
 
   const statusColor = (s: string) => s === 'active' ? 'success' : s === 'expired' ? 'danger' : 'default';
+  const intervalLabel = (i?: string) => ({ monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', lifetime: 'Lifetime', free_trial: 'Free trial' }[i || 'monthly'] || i || 'Monthly');
 
   return (
     <div className="space-y-6">
@@ -131,7 +140,7 @@ export default function SubscriptionsPage() {
               {subs.map(s => (
                 <tr key={s._id} className="border-t hover:bg-gray-50">
                   <td className="px-4 py-3"><p className="font-medium">{s.vendor?.name || 'N/A'}</p><p className="text-xs text-gray-400">{s.vendor?.email}</p></td>
-                  <td className="px-4 py-3"><p className="font-medium">{s.plan?.name || 'N/A'}</p><p className="text-xs text-gray-400">{s.plan?.interval} - Rs.{s.plan?.price}</p></td>
+                  <td className="px-4 py-3"><p className="font-medium">{s.plan?.name || 'N/A'}</p><p className="text-xs text-gray-400">{intervalLabel(s.plan?.interval)} - {baseSymbol}{s.plan?.price}</p></td>
                   <td className="px-4 py-3"><Badge variant={statusColor(s.status)}>{s.status}</Badge></td>
                   <td className="px-4 py-3 text-gray-500">{new Date(s.startDate).toLocaleDateString()}</td>
                   <td className="px-4 py-3">
@@ -178,7 +187,7 @@ export default function SubscriptionsPage() {
                 <select value={form.planId} onChange={e => setForm({ ...form, planId: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm">
                   <option value="">Select plan...</option>
-                  {plans.map(p => <option key={p._id} value={p._id}>{p.name} (Rs.{p.price}/{p.interval})</option>)}
+                  {plans.map(p => <option key={p._id} value={p._id}>{p.name} ({baseSymbol}{p.price} / {intervalLabel(p.interval)})</option>)}
                 </select>
               </div>
             </>
@@ -188,7 +197,7 @@ export default function SubscriptionsPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Plan</label>
               <select value={form.planId} onChange={e => setForm({ ...form, planId: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm mb-3">
-                {plans.map(p => <option key={p._id} value={p._id}>{p.name} (Rs.{p.price}/{p.interval})</option>)}
+                {plans.map(p => <option key={p._id} value={p._id}>{p.name} ({baseSymbol}{p.price} / {intervalLabel(p.interval)})</option>)}
               </select>
               <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
               <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}
