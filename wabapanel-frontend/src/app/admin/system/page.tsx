@@ -43,13 +43,32 @@ const METRIC_GROUPS: { title: string; keys: [string, string][] }[] = [
 ];
 const hasVal = (v?: string) => !!v && v !== "n/a" && !/^n\/a\b/.test(v) && v.trim() !== "";
 
+// Plain-language meaning + fix for the scanner's findings, so an admin knows whether
+// a warning needs action on the server or can be ignored.
+const ISSUE_HELP: { match: RegExp; help: string }[] = [
+  { match: /no active firewall/i, help: "Server has no firewall enabled. Ask your hosting/server admin to enable UFW or firewalld and allow only ports 22, 80 and 443." },
+  { match: /PermitRootLogin/i, help: "SSH allows direct root login. Create a sudo user, then set PermitRootLogin no in /etc/ssh/sshd_config and restart sshd." },
+  { match: /failed SSH logins/i, help: "Brute-force attempts on SSH. Install fail2ban and/or move SSH to a non-standard port — the panel itself is unaffected." },
+  { match: /world-writable/i, help: "Some files are writable by everyone. Tighten them with chmod o-w on the listed paths." },
+  { match: /swap usage high/i, help: "The server is swapping, which makes everything slow. Add RAM or increase the swap file." },
+  { match: /memory usage high/i, help: "RAM is nearly full. Restart heavy PM2 processes or upgrade the plan; long-running Node processes usually cause it." },
+  { match: /cpu usage high|high load avg/i, help: "CPU is saturated — usually a big broadcast or a backup running. Check the top processes below before upgrading the plan." },
+  { match: /disk usage high/i, help: "Disk is filling up. Clear old backups (below), rotate PM2 logs (pm2 flush) and delete unused uploads." },
+  { match: /disk\/io errors/i, help: "Kernel reported disk errors — raise a ticket with your hosting provider, data loss is possible." },
+  { match: /service .* is not running/i, help: "A system service is stopped. If it is a service the panel does not use (e.g. apache, redis) it can be ignored; otherwise start it with systemctl start <name>." },
+  { match: /redis installed but not responding/i, help: "Redis is installed but down. The panel works without it; either start Redis or uninstall it to clear this warning." },
+  { match: /ssl for .* expires/i, help: "HTTPS certificate is expiring. Renew it (certbot renew) — otherwise browsers and WhatsApp webhooks will start failing." },
+  { match: /packet loss|no private ip/i, help: "Network check could not complete fully. Harmless on most cloud VMs unless the panel is also slow." },
+  { match: /curl missing/i, help: "Install curl on the server so the scanner can monitor the site's uptime and SSL." },
+  { match: /unhealthy docker/i, help: "A Docker container is unhealthy. Only relevant if you run other apps on this server — the panel does not use Docker." },
+];
+const issueHelp = (text: string) => ISSUE_HELP.find(i => i.match.test(text))?.help || "";
+
 export default function AdminSystemPage() {
   const [health, setHealth] = useState<Health | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]);
-  const [maint, setMaint] = useState({ isEnabled: false, message: "" });
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
-  const [savingMaint, setSavingMaint] = useState(false);
   const [report, setReport] = useState<HealthReport | null>(null);
   const [repLoading, setRepLoading] = useState(true);
   const [repErr, setRepErr] = useState("");
@@ -58,7 +77,6 @@ export default function AdminSystemPage() {
     Promise.all([
       platformApi.adminHealth().then(r => setHealth(r.data.data)).catch(() => {}),
       platformApi.adminBackups().then(r => setBackups(r.data.data || [])).catch(() => {}),
-      platformApi.adminMaintenance().then(r => setMaint({ isEnabled: !!r.data.data.isEnabled, message: r.data.data.message || "" })).catch(() => {}),
     ]).finally(() => setLoading(false));
   };
 
@@ -92,22 +110,12 @@ export default function AdminSystemPage() {
     try { await platformApi.adminDeleteBackup(name); toast.success("Deleted"); load(); } catch { toast.error("Failed"); }
   };
 
-  const saveMaint = async (enabled: boolean) => {
-    setSavingMaint(true);
-    try {
-      await platformApi.adminSetMaintenance({ isEnabled: enabled, message: maint.message });
-      setMaint(m => ({ ...m, isEnabled: enabled }));
-      toast.success(enabled ? "Maintenance mode enabled — vendor panels are now blocked" : "Maintenance mode disabled");
-    } catch { toast.error("Failed"); }
-    finally { setSavingMaint(false); }
-  };
-
   const memUsedPct = health ? Math.round(((health.server.totalMem - health.server.freeMem) / health.server.totalMem) * 100) : 0;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div><h1 className="text-2xl font-bold text-gray-900">System Health</h1><p className="text-sm text-gray-500 mt-1">Server status, database backups, and maintenance mode</p></div>
+        <div><h1 className="text-2xl font-bold text-gray-900">System Health</h1><p className="text-sm text-gray-500 mt-1">Server status and database backups</p></div>
         <button onClick={load} className="inline-flex items-center gap-2 px-3 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50"><RefreshCw className="w-4 h-4" /> Refresh</button>
       </div>
 
@@ -146,11 +154,11 @@ export default function AdminSystemPage() {
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="border border-red-200 rounded-lg p-3 bg-red-50/40">
                   <p className="text-xs font-semibold text-red-700 flex items-center gap-1.5 mb-2"><AlertTriangle className="w-3.5 h-3.5" /> Critical Issues ({report.critical.length})</p>
-                  {report.critical.length === 0 ? <p className="text-xs text-gray-400">None</p> : <ul className="space-y-1">{report.critical.map((c, i) => <li key={i} className="text-xs text-red-700">• {c}</li>)}</ul>}
+                  {report.critical.length === 0 ? <p className="text-xs text-gray-400">None</p> : <ul className="space-y-1.5">{report.critical.map((c, i) => <li key={i} className="text-xs text-red-700">• {c}{issueHelp(c) && <span className="block text-[11px] text-gray-600 mt-0.5 ml-2">{issueHelp(c)}</span>}</li>)}</ul>}
                 </div>
                 <div className="border border-amber-200 rounded-lg p-3 bg-amber-50/40">
                   <p className="text-xs font-semibold text-amber-700 flex items-center gap-1.5 mb-2"><AlertTriangle className="w-3.5 h-3.5" /> Warnings ({report.warnings.length})</p>
-                  {report.warnings.length === 0 ? <p className="text-xs text-gray-400">None</p> : <ul className="space-y-1">{report.warnings.map((w, i) => <li key={i} className="text-xs text-amber-700">• {w}</li>)}</ul>}
+                  {report.warnings.length === 0 ? <p className="text-xs text-gray-400">None</p> : <ul className="space-y-1.5">{report.warnings.map((w, i) => <li key={i} className="text-xs text-amber-700">• {w}{issueHelp(w) && <span className="block text-[11px] text-gray-600 mt-0.5 ml-2">{issueHelp(w)}</span>}</li>)}</ul>}
                 </div>
               </div>
             )}
@@ -264,30 +272,6 @@ export default function AdminSystemPage() {
                 ))}
               </div>
             )}
-          </div>
-
-          {/* Maintenance mode */}
-          <div className={`rounded-xl border p-5 ${maint.isEnabled ? "bg-amber-50 border-amber-300" : "bg-white"}`}>
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <AlertTriangle className={`w-5 h-5 mt-0.5 ${maint.isEnabled ? "text-amber-600" : "text-gray-400"}`} />
-                <div>
-                  <h2 className="text-sm font-semibold text-gray-800">Maintenance Mode</h2>
-                  <p className="text-xs text-gray-500 mt-0.5">When enabled, vendor panels show a maintenance notice and their API access is blocked. The admin panel keeps working.</p>
-                </div>
-              </div>
-              <button onClick={() => saveMaint(!maint.isEnabled)} disabled={savingMaint}
-                className={`relative w-12 h-6 rounded-full transition-colors shrink-0 ${maint.isEnabled ? "bg-amber-500" : "bg-gray-300"}`}>
-                <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${maint.isEnabled ? "left-6" : "left-0.5"}`} />
-              </button>
-            </div>
-            <div className="mt-3">
-              <label className="text-xs text-gray-500 block mb-1">Message shown to vendors</label>
-              <div className="flex gap-2">
-                <input value={maint.message} onChange={e => setMaint({ ...maint, message: e.target.value })} placeholder="We are currently under maintenance. Please check back later." className="flex-1 border rounded-lg px-3 py-2 text-sm" />
-                <button onClick={() => saveMaint(maint.isEnabled)} disabled={savingMaint} className="px-3 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">Save</button>
-              </div>
-            </div>
           </div>
         </>
       )}
