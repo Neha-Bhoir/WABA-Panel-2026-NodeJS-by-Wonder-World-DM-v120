@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { Plus, Trash2, GripHorizontal, Pencil } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -16,6 +17,7 @@ const dealContactPhone = (d: Deal) =>
   d.contactPhone || (typeof d.contact === 'object' && d.contact ? (d.contact.phone || '') : '') || '';
 
 export default function PipelinesPage() {
+  useCurrency();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [selectedPipeline, setSelectedPipeline] = useState<Pipeline | null>(null);
   const [deals, setDeals] = useState<Record<string, Deal[]>>({});
@@ -281,7 +283,7 @@ export default function PipelinesPage() {
                   <Badge variant="default">{(deals[stage.name] || []).length}</Badge>
                 </div>
                 {stageTotal(stage.name) > 0 && (
-                  <p className="text-xs text-gray-500 mb-3">Total: ₹{stageTotal(stage.name).toLocaleString()}</p>
+                  <p className="text-xs text-gray-500 mb-3">Total: {sym()}{stageTotal(stage.name).toLocaleString()}</p>
                 )}
                 <div className="space-y-2 min-h-[40px]">
                   {(deals[stage.name] || []).map(deal => (
@@ -311,7 +313,7 @@ export default function PipelinesPage() {
                         </div>
                         <Pencil className="w-3 h-3 text-gray-300 shrink-0 mt-0.5" />
                       </div>
-                      {deal.value > 0 && <p className="text-emerald-600 font-semibold text-sm mt-1">₹{deal.value.toLocaleString()}</p>}
+                      {deal.value > 0 && <p className="text-emerald-600 font-semibold text-sm mt-1">{sym()}{deal.value.toLocaleString()}</p>}
                       {dealContactName(deal) && <p className="text-xs text-gray-600 mt-1">{dealContactName(deal)}</p>}
                       {dealContactPhone(deal) && <p className="text-xs text-gray-400">{dealContactPhone(deal)}</p>}
                     </div>
@@ -354,7 +356,7 @@ export default function PipelinesPage() {
       <Modal isOpen={showDealModal} onClose={() => { setShowDealModal(false); setEditingDeal(null); }} title={editingDeal ? 'Edit Deal' : 'Add Deal'}>
         <div className="space-y-4">
           <Input label="Title" value={dealForm.title} onChange={(e) => setDealForm({ ...dealForm, title: e.target.value })} required />
-          <Input label="Value (₹)" type="number" value={dealForm.value} onChange={(e) => setDealForm({ ...dealForm, value: e.target.value })} />
+          <Input label={`Value (${sym()})`} type="number" value={dealForm.value} onChange={(e) => setDealForm({ ...dealForm, value: e.target.value })} />
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Stage</label>
             <select
