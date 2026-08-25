@@ -219,8 +219,8 @@ const RAW: GSection[] = [
         'Contacts → Contact Directory lists everyone with their channels and history. Open a contact to see details, tags and conversations.' ] },
       { q: 'How do I import contacts?', a: [
         'Import via CSV; results and errors appear under Import Logs. Map columns to fields during import.' ] },
-      { q: 'What are Tags, Segments and Data Fields?', a: [
-        'Tags label contacts; Segments are dynamic groups built from rules (e.g. “paid customers”) for targeting; Data Fields are custom fields (e.g. city, plan) to store extra info per contact.' ] },
+      { q: 'What are Tags, Segments and Custom Fields?', a: [
+        'Tags label contacts; Segments are dynamic groups built from rules (e.g. “paid customers”) for targeting; Custom Fields (e.g. city, plan) store extra info per contact.' ] },
       { q: 'What are Badges?', a: [
         'Badges highlight special contact statuses (e.g. VIP) for quick recognition and filtering.' ] },
     ],
