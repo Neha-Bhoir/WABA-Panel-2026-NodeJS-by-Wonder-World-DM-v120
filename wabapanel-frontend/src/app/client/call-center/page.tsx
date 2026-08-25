@@ -1,9 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { useRouter } from 'next/navigation';
 import { crmApi, noteApi, tagApi, teamApi, contactApi, conversationApi } from '@/lib/api';
 import toast from 'react-hot-toast';
+
+const FILE_BASE = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/api$/, '');
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import {
@@ -38,10 +41,12 @@ interface CallRow {
 interface CallStats { total: number; today: number; completed: number; failed: number; avgDuration: number; totalDuration: number }
 
 interface LeadStats {
-  total: number; today: number; pendingReminders: number; overdueReminders: number;
+  total: number; today: number; pendingReminders: number; overdueReminders: number; todayReminders?: number;
   openDeals: number; openValue: number;
   salesValue?: number; salesItems?: number;
   stageBreakdown?: { _id: string; name: string; color?: string; count: number }[];
+  agentBreakdown?: { _id: string; name: string; count: number }[];
+  unassignedLeads?: number;
 }
 
 interface StageOpt { _id: string; name: string; color?: string }
@@ -121,6 +126,23 @@ const LEAD_COLS: { k: string; label: string }[] = [
   { k: 'comments', label: 'Comments' },
   { k: 'close', label: 'Close / Reopen' },
 ];
+// Reminder filter -> query params. Date modes are resolved in the user's own timezone.
+const remindQuery = (mode: string, from: string, to: string): { reminder?: string; remindFrom?: string; remindTo?: string } => {
+  const day = 86400000;
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const iso = (d: Date) => d.toISOString();
+  if (mode === 'today') return { remindFrom: iso(d0), remindTo: iso(new Date(d0.getTime() + day - 1)) };
+  if (mode === 'tomorrow') return { remindFrom: iso(new Date(d0.getTime() + day)), remindTo: iso(new Date(d0.getTime() + 2 * day - 1)) };
+  if (mode === 'next7') return { remindFrom: iso(d0), remindTo: iso(new Date(d0.getTime() + 7 * day - 1)) };
+  if (mode === 'date') {
+    if (!from && !to) return {};
+    return {
+      remindFrom: from ? iso(new Date(from + 'T00:00:00')) : undefined,
+      remindTo: to ? iso(new Date(to + 'T23:59:59.999')) : undefined,
+    };
+  }
+  return mode ? { reminder: mode } : {};
+};
 const DEFAULT_COLS = LEAD_COLS.map(c => c.k).filter(k => k !== 'items');
 const ALL_COL_KEYS = LEAD_COLS.map(c => c.k);
 const COLS_LS_KEY = 'cc-lead-columns';
@@ -141,6 +163,7 @@ const statusCls: Record<string, string> = {
 };
 
 export default function CallCenterPage() {
+  useCurrency();
   const router = useRouter();
   const [stats, setStats] = useState<CallStats | null>(null);
   const [rows, setRows] = useState<CallRow[]>([]);
@@ -180,6 +203,8 @@ export default function CallCenterPage() {
   const [leadAgents, setLeadAgents] = useState<string[]>([]);
   const [agentDropOpen, setAgentDropOpen] = useState(false);
   const [leadReminder, setLeadReminder] = useState('');
+  const [leadRemindFrom, setLeadRemindFrom] = useState('');
+  const [leadRemindTo, setLeadRemindTo] = useState('');
   const [leadValueMin, setLeadValueMin] = useState('');
   const [leadValueMax, setLeadValueMax] = useState('');
   const [leadSort, setLeadSort] = useState<'recent' | 'attention' | 'queue'>('recent');
@@ -245,6 +270,18 @@ export default function CallCenterPage() {
   const [replyText, setReplyText] = useState('');
   const [replySending, setReplySending] = useState(false);
 
+  // Filters passed in the URL (e.g. from the Lead Dashboard: ?agent=..&stage=..).
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const agent = sp.get('agent'); const stage = sp.get('stage'); const tag = sp.get('tag');
+    const from = sp.get('from'); const to = sp.get('to');
+    if (agent) setLeadAgents([agent]);
+    if (stage) setLeadStage(stage);
+    if (tag) setLeadTag(tag);
+    if (from) setLeadFrom(from);
+    if (to) setLeadTo(to);
+  }, []);
+
   const loadStats = useCallback(async () => {
     try { const r = await crmApi.callStats(); setStats(r.data.data); } catch { /* noop */ }
     try { const r = await crmApi.leadStats(); setLeadStats(r.data.data); } catch { /* noop */ }
@@ -277,7 +314,7 @@ export default function CallCenterPage() {
         from: leadFrom || undefined, to: leadTo || undefined,
         tag: leadTag || undefined, stage: leadStage || undefined,
         agent: (myList && currentUser?._id) ? currentUser._id : (leadAgents.length ? leadAgents.join(',') : undefined),
-        reminder: leadReminder || undefined,
+        ...remindQuery(leadReminder, leadRemindFrom, leadRemindTo),
         valueMin: leadValueMin || undefined, valueMax: leadValueMax || undefined,
         callStatus: leadCallStatus || undefined,
         aging: leadAging || undefined,
@@ -292,7 +329,7 @@ export default function CallCenterPage() {
       setLeadTotal(r.data.pagination?.total || 0);
     } catch { toast.error('Failed to load leads'); }
     setLeadsLoading(false);
-  }, [search, leadDir, leadFrom, leadTo, leadTag, leadStage, leadAgents, leadReminder, leadValueMin, leadValueMax, leadCallStatus, leadAging, myList, currentUser, leadSort, leadSortBy, leadSortDir, tab]);
+  }, [search, leadDir, leadFrom, leadTo, leadTag, leadStage, leadAgents, leadReminder, leadRemindFrom, leadRemindTo, leadValueMin, leadValueMax, leadCallStatus, leadAging, myList, currentUser, leadSort, leadSortBy, leadSortDir, tab]);
 
   useEffect(() => { loadStats(); }, [loadStats]);
   useEffect(() => {
@@ -701,7 +738,7 @@ export default function CallCenterPage() {
 
   const leadStatClick = (label: string) => {
     setSearch('');
-    setLeadFrom(''); setLeadTo(''); setLeadReminder('');
+    setLeadFrom(''); setLeadTo(''); setLeadReminder(''); setLeadRemindFrom(''); setLeadRemindTo('');
     if (label === "Today's Messages") {
       const d = new Date().toISOString().slice(0, 10);
       setLeadFrom(d); setLeadTo(d);
@@ -709,6 +746,9 @@ export default function CallCenterPage() {
       setLeadReminder('pending');
     } else if (label === 'Overdue Reminders') {
       setLeadReminder('overdue');
+    } else if (label === "Today's Reminders") {
+      setLeadReminder('today');
+      setLeadSortBy('reminder'); setLeadSortDir('asc');
     }
   };
 
@@ -778,7 +818,7 @@ export default function CallCenterPage() {
         for (let p = 1; p <= 200; p++) {
           const r = await crmApi.leads({
             page: p, search: search || undefined, dir: leadDir, from: leadFrom || undefined, to: leadTo || undefined,
-            tag: leadTag || undefined, stage: leadStage || undefined, agent: leadAgents.length ? leadAgents.join(',') : undefined, reminder: leadReminder || undefined,
+            tag: leadTag || undefined, stage: leadStage || undefined, agent: leadAgents.length ? leadAgents.join(',') : undefined, ...remindQuery(leadReminder, leadRemindFrom, leadRemindTo),
             valueMin: leadValueMin || undefined, valueMax: leadValueMax || undefined,
             closed: tab === 'closed' ? 'true' : undefined, sort: leadSort === 'attention' ? 'attention' : undefined,
           });
@@ -806,8 +846,9 @@ export default function CallCenterPage() {
     { label: 'Total Leads', value: leadStats.total, icon: <Users className="w-5 h-5" />, cls: 'text-blue-600 bg-blue-50' },
     { label: "Today's Messages", value: leadStats.today, icon: <MessageCircle className="w-5 h-5" />, cls: 'text-indigo-600 bg-indigo-50' },
     { label: 'Pending Reminders', value: leadStats.pendingReminders, icon: <CalendarClock className="w-5 h-5" />, cls: 'text-amber-600 bg-amber-50' },
+    { label: "Today's Reminders", value: leadStats.todayReminders || 0, icon: <CalendarClock className="w-5 h-5" />, cls: 'text-emerald-600 bg-emerald-50' },
     { label: 'Overdue Reminders', value: leadStats.overdueReminders, icon: <XCircle className="w-5 h-5" />, cls: 'text-red-600 bg-red-50' },
-    { label: 'Order Value', value: `₹${(leadStats.salesValue || 0).toLocaleString('en-IN')}`, icon: <IndianRupee className="w-5 h-5" />, cls: 'text-emerald-600 bg-emerald-50' },
+    { label: 'Order Value', value: `${sym()}${(leadStats.salesValue || 0).toLocaleString('en-IN')}`, icon: <IndianRupee className="w-5 h-5" />, cls: 'text-emerald-600 bg-emerald-50' },
     { label: 'Items Ordered', value: (leadStats.salesItems || 0).toLocaleString('en-IN'), icon: <CheckCircle2 className="w-5 h-5" />, cls: 'text-purple-600 bg-purple-50' },
   ] : [];
 
@@ -849,7 +890,7 @@ export default function CallCenterPage() {
       case 'agent': return sortTh(k, 'agent', 'Agent');
       case 'message': return <th key={k} className="p-3 cursor-pointer select-none hover:text-gray-800" onClick={() => setLeadDir(d => d === 'desc' ? 'asc' : 'desc')}>Message {leadDir === 'desc' ? '↓' : '↑'}</th>;
       case 'action': return <th key={k} className="p-3">Action</th>;
-      case 'reminder': return <th key={k} className="p-3">Reminder</th>;
+      case 'reminder': return sortTh(k, 'reminder', 'Reminder');
       case 'outcome': return <th key={k} className="p-3">Follow-up Outcome</th>;
       case 'comments': return <th key={k} className="p-3">Comments</th>;
       case 'close': return <th key={k} className="p-3">{tab === 'closed' ? 'Reopen' : 'Close'}</th>;
@@ -894,7 +935,7 @@ export default function CallCenterPage() {
       case 'value': return <td key={k} className="p-3 whitespace-nowrap text-xs" onClick={e => e.stopPropagation()}>
         <button onClick={() => openValueEdit(l)} className="text-left group inline-flex items-center gap-1" title={l.sales?.orders ? `${l.sales.orders} order(s)` : 'No orders — click to set manually'}>
           <span className={l.sales?.valueOverridden ? 'text-blue-700 font-medium' : 'text-gray-700'}>
-            {l.sales && (l.sales.value || l.sales.valueOverridden) ? `₹${l.sales.value.toLocaleString('en-IN')}` : '—'}
+            {l.sales && (l.sales.value || l.sales.valueOverridden) ? `${sym()}${l.sales.value.toLocaleString('en-IN')}` : '—'}
           </span>
           {show('items') && l.sales && (l.sales.items || l.sales.itemsOverridden) ? (
             <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${l.sales.itemsOverridden ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>{l.sales.items} item{l.sales.items === 1 ? '' : 's'}</span>
@@ -982,6 +1023,33 @@ export default function CallCenterPage() {
         ))}
       </div>
 
+      {tab !== 'calls' && (leadStats?.agentBreakdown?.length || 0) > 0 && (
+        <div className="bg-white rounded-xl border p-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-gray-500 inline-flex items-center gap-1"><Users className="w-3.5 h-3.5" /> Leads per agent:</span>
+          {(leadStats?.agentBreakdown || []).map(a => {
+            const on = leadAgents.length === 1 && leadAgents[0] === a._id;
+            return (
+              <button key={a._id} onClick={() => setLeadAgents(on ? [] : [a._id])}
+                className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-all ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:shadow-sm'}`}>
+                {a.name} · {a.count}
+              </button>
+            );
+          })}
+          {(leadStats?.unassignedLeads || 0) > 0 && (() => {
+            const on = leadAgents.length === 1 && leadAgents[0] === '__none__';
+            return (
+              <button onClick={() => setLeadAgents(on ? [] : ['__none__'])}
+                className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-all ${on ? 'bg-gray-700 text-white border-gray-700' : 'bg-gray-50 text-gray-600 border-gray-200 hover:shadow-sm'}`}>
+                Unassigned · {leadStats?.unassignedLeads}
+              </button>
+            );
+          })()}
+          {leadAgents.length > 0 && (
+            <button onClick={() => setLeadAgents([])} className="text-xs text-gray-400 hover:text-emerald-600 underline ml-auto">Clear agent filter</button>
+          )}
+        </div>
+      )}
+
       {tab !== 'calls' && (leadStats?.stageBreakdown?.length || 0) > 0 && (
         <div className="bg-white rounded-xl border p-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-gray-500 inline-flex items-center gap-1"><Milestone className="w-3.5 h-3.5" /> Stages:</span>
@@ -1051,13 +1119,23 @@ export default function CallCenterPage() {
             </>
           )}
         </div>
-        <select value={leadReminder} onChange={e => setLeadReminder(e.target.value)} className="border rounded-lg text-sm py-2 px-2">
+        <select value={leadReminder} onChange={e => setLeadReminder(e.target.value)} className="border rounded-lg text-sm py-2 px-2" title="Filter by reminder date">
           <option value="">Any reminder</option>
+          <option value="today">Reminder: Today</option>
+          <option value="tomorrow">Reminder: Tomorrow</option>
+          <option value="next7">Reminder: Next 7 days</option>
+          <option value="date">Reminder: Pick date(s)…</option>
           <option value="pending">Has reminder</option>
           <option value="overdue">Overdue reminder</option>
         </select>
-        <input type="number" value={leadValueMin} onChange={e => setLeadValueMin(e.target.value)} placeholder="Min ₹" className="border rounded-lg text-sm py-1.5 px-2 w-20" />
-        <input type="number" value={leadValueMax} onChange={e => setLeadValueMax(e.target.value)} placeholder="Max ₹" className="border rounded-lg text-sm py-1.5 px-2 w-20" />
+        {leadReminder === 'date' && (
+          <>
+            <input type="date" value={leadRemindFrom} onChange={e => setLeadRemindFrom(e.target.value)} className="border rounded-lg text-sm py-1.5 px-2" title="Reminder date from" />
+            <input type="date" value={leadRemindTo} onChange={e => setLeadRemindTo(e.target.value)} className="border rounded-lg text-sm py-1.5 px-2" title="Reminder date to (leave empty for a single day)" />
+          </>
+        )}
+        <input type="number" value={leadValueMin} onChange={e => setLeadValueMin(e.target.value)} placeholder={`Min ${sym()}`} className="border rounded-lg text-sm py-1.5 px-2 w-20" />
+        <input type="number" value={leadValueMax} onChange={e => setLeadValueMax(e.target.value)} placeholder={`Max ${sym()}`} className="border rounded-lg text-sm py-1.5 px-2 w-20" />
         <select value={leadCallStatus} onChange={e => setLeadCallStatus(e.target.value)} className="border rounded-lg text-sm py-2 px-2">
           <option value="">Any call status</option>
           <option value="not_called">Not called yet</option>
@@ -1286,7 +1364,7 @@ export default function CallCenterPage() {
                 <td className="p-3 text-xs">{r.agent?.name || '—'}</td>
                 <td className="p-3">
                   {r.recordingUrl
-                    ? <a href={r.recordingUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 text-emerald-600 hover:underline text-xs"><PlayCircle className="w-4 h-4" /> Play</a>
+                    ? <a href={FILE_BASE + r.recordingUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 text-emerald-600 hover:underline text-xs"><PlayCircle className="w-4 h-4" /> Play</a>
                     : <span className="text-gray-300">—</span>}
                 </td>
                 <td className="p-3">
@@ -1448,7 +1526,7 @@ export default function CallCenterPage() {
         {editRow && (
           <div className="space-y-3">
             <div className="text-xs text-gray-500">{fmtDate(editRow.startTime || editRow.createdAt)} · {editRow.status} · {fmtDur(editRow.duration)}</div>
-            {editRow.recordingUrl && <audio controls src={editRow.recordingUrl} className="w-full" />}
+            {editRow.recordingUrl && <audio controls src={FILE_BASE + editRow.recordingUrl} className="w-full" />}
             <div>
               <label className="text-xs font-medium text-gray-600">Disposition</label>
               <select value={edDisp} onChange={e => setEdDisp(e.target.value)} className="w-full border rounded-lg text-sm py-2 px-2 mt-1">
@@ -1508,10 +1586,10 @@ export default function CallCenterPage() {
         {valueEditFor && (
           <div className="space-y-3">
             <p className="text-xs text-gray-500">
-              Orders se auto: ₹{(valueEditFor.sales?.autoValue || 0).toLocaleString('en-IN')} · {valueEditFor.sales?.autoItems || 0} item(s) ({valueEditFor.sales?.orders || 0} order). Galat ho to yahan sahi karo — auto value hi rakhni ho to wahi chhod do.
+              Orders se auto: {sym()}{(valueEditFor.sales?.autoValue || 0).toLocaleString('en-IN')} · {valueEditFor.sales?.autoItems || 0} item(s) ({valueEditFor.sales?.orders || 0} order). Galat ho to yahan sahi karo — auto value hi rakhni ho to wahi chhod do.
             </p>
             <div>
-              <label className="text-xs font-medium text-gray-600">Deal Value (₹)</label>
+              <label className="text-xs font-medium text-gray-600">Deal Value ({sym()})</label>
               <input type="number" min={0} value={valueText} onChange={e => setValueText(e.target.value)}
                 className="w-full border rounded-lg text-sm p-2 mt-1 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
             </div>
@@ -1604,14 +1682,14 @@ export default function CallCenterPage() {
           <p className="text-xs text-gray-500">
             {selectedLeads.size > 0
               ? `Will run on ${selectedLeads.size} selected lead(s).`
-              : 'No lead selected — will run on recent open leads (max 60). Select specific leads first to target them.'}
+              : `No lead selected — bulk rules (e.g. "divide all leads equally between Ayushi, Shubham and Vikram") run on all ${leadTotal} lead(s); instructions that need each chat read run on the 60 most recent.`}
           </p>
           <div>
             <label className="text-xs font-medium text-gray-600">Instruction (AI reads each chat and does this)</label>
             <textarea value={aiInstruction} onChange={e => setAiInstruction(e.target.value)} rows={3}
               className="w-full border rounded-lg text-sm p-2 mt-1 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               placeholder='e.g. "Set stage to Interested for anyone who asked for a demo and label them WABA Panel NodeJS (Premium)" / "Send the demo link to these leads"' />
-            <p className="text-[11px] text-gray-400 mt-1">AI can update: Labels/Product/Services, Stage, Deal Value · Items, Agent.</p>
+            <p className="text-[11px] text-gray-400 mt-1">AI can update: Labels/Product/Services, Stage, Deal Value · Items, Agent. Splitting leads between agents is done evenly across the whole sheet.</p>
           </div>
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" checked={aiAllowSend} onChange={e => setAiAllowSend(e.target.checked)} />
@@ -1640,7 +1718,7 @@ export default function CallCenterPage() {
                           {r.stage && <div><b>stage:</b> {r.stage}</div>}
                           {r.tags_add.length > 0 && <div><b>+labels:</b> {r.tags_add.join(', ')}</div>}
                           {r.tags_remove.length > 0 && <div><b>-labels:</b> {r.tags_remove.join(', ')}</div>}
-                          {r.value != null && <div><b>deal value:</b> ₹{r.value}</div>}
+                          {r.value != null && <div><b>deal value:</b> {sym()}{r.value}</div>}
                           {r.items != null && <div><b>items:</b> {r.items}</div>}
                           {r.agent && <div><b>agent:</b> {r.agent}</div>}
                           {r.comment && <div><b>comment:</b> {r.comment}</div>}
