@@ -34,7 +34,16 @@ export default function DripCampaignsPage() {
   const [reportTarget, setReportTarget] = useState<{ id: string; name: string } | null>(null);
 
   const parseNumbers = (text: string) =>
-    Array.from(new Set(text.split(/[\s,;|]+/).map(n => n.replace(/\D/g, '')).filter(n => n.length >= 10)));
+    Array.from(new Set(text.split(/[\n\r,;|\t]+/).flatMap(line => {
+      if (!line.trim()) return [];
+      const digits = line.replace(/\D/g, '').replace(/^0+/, '');
+      // A whole entry is one number (spaces/brackets inside it are fine);
+      // an over-long entry means several numbers share the line, so split it.
+      if (digits.length >= 10 && digits.length <= 15) return [digits];
+      return line.split(/\s+/)
+        .map(p => p.replace(/\D/g, '').replace(/^0+/, ''))
+        .filter(p => p.length >= 10 && p.length <= 15);
+    })));
 
   const handleCsvUpload = (file: File) => {
     const reader = new FileReader();
@@ -234,7 +243,7 @@ export default function DripCampaignsPage() {
           </div>
 
           <Select label="Audience" value={form.audienceType} onChange={(e) => setForm({ ...form, audienceType: e.target.value })}
-            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'numbers', label: 'Numbers List / CSV' }]} />
+            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'combo', label: 'Filter — Tag + Segment (dono match ho tabhi)' }, { value: 'numbers', label: 'Numbers List / CSV' }]} />
           {form.audienceType === 'numbers' && (
             <div className="space-y-2">
               <label className="block text-sm font-medium text-gray-700">Phone Numbers</label>
@@ -250,7 +259,7 @@ export default function DripCampaignsPage() {
               </div>
             </div>
           )}
-          {form.audienceType === 'segment' && (
+          {(form.audienceType === 'segment' || form.audienceType === 'combo') && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Select Segments</label>
               <div className="flex flex-wrap gap-2">
@@ -263,7 +272,7 @@ export default function DripCampaignsPage() {
               </div>
             </div>
           )}
-          {form.audienceType === 'tag' && (
+          {(form.audienceType === 'tag' || form.audienceType === 'combo') && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Select Tags</label>
               <div className="flex flex-wrap gap-2">
