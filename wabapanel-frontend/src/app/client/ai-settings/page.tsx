@@ -12,6 +12,10 @@ interface AISettings {
   azureEndpoint?: string;
   azureDeployment?: string;
   azureApiVersion?: string;
+  azureWhisperDeployment?: string;
+  azureTtsDeployment?: string;
+  azureWhisperEndpoint?: string;
+  azureWhisperKey?: string;
   azureRealtimeEndpoint?: string;
   azureRealtimeKey?: string;
   azureRealtimeDeployment?: string;
@@ -42,7 +46,7 @@ interface AISettings {
 
 const defaultSettings: AISettings = {
   enabled: false, provider: 'openai', apiKey: '', model: 'gpt-4o',
-  azureEndpoint: '', azureDeployment: '', azureApiVersion: '2024-02-15-preview',
+  azureEndpoint: '', azureDeployment: '', azureApiVersion: '2024-02-15-preview', azureWhisperDeployment: '', azureTtsDeployment: '', azureWhisperEndpoint: '', azureWhisperKey: '',
   azureRealtimeEndpoint: '', azureRealtimeKey: '', azureRealtimeDeployment: '', azureRealtimeApiVersion: '2024-10-01-preview',
   systemPrompt: 'You are a helpful WhatsApp business assistant. Be concise, friendly, and helpful.',
   knowledgeBase: '', temperature: 0.7, maxTokens: 500, language: 'auto', tone: 'friendly',
@@ -264,6 +268,32 @@ export default function AISettingsPage() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">API Version</label>
                     <input type="text" value={settings.azureApiVersion || ''} onChange={e => setSettings({ ...settings, azureApiVersion: e.target.value })}
                       className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="2024-02-15-preview" />
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-white border border-blue-200">
+                  <p className="text-sm font-semibold text-blue-800 mb-1">🎤 Voice messages (speech) <span className="text-gray-400 font-normal">— optional</span></p>
+                  <p className="text-xs text-blue-700 mb-2">Deploy the models in Azure AI Foundry → Deployments, then paste the <b>deployment names</b> below. <b>Speech-to-text</b> (whisper / gpt-4o-transcribe) lets the AI <b>listen</b> to customer voice notes; <b>text-to-speech</b> (tts / gpt-4o-mini-tts) makes the AI <b>reply with a voice note</b> when the customer sent one. If they live in a different Azure resource, fill its endpoint &amp; key too (blank = reuse the chat ones). Images are read with the chat deployment above — no extra setup.</p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Speech-to-text Deployment</label>
+                      <input type="text" value={settings.azureWhisperDeployment || ''} onChange={e => setSettings({ ...settings, azureWhisperDeployment: e.target.value })}
+                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="e.g. whisper" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Text-to-speech Deployment</label>
+                      <input type="text" value={settings.azureTtsDeployment || ''} onChange={e => setSettings({ ...settings, azureTtsDeployment: e.target.value })}
+                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="e.g. tts or gpt-4o-mini-tts" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Endpoint</label>
+                      <input type="text" value={settings.azureWhisperEndpoint || ''} onChange={e => setSettings({ ...settings, azureWhisperEndpoint: e.target.value })}
+                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="blank = same as chat" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">API Key</label>
+                      <input type="password" value={settings.azureWhisperKey || ''} onChange={e => setSettings({ ...settings, azureWhisperKey: e.target.value })}
+                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="blank = same as chat" />
+                    </div>
                   </div>
                 </div>
                 <div>
