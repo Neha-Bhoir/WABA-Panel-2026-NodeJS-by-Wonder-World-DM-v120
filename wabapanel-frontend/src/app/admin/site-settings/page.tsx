@@ -121,6 +121,10 @@ export default function SiteSettingsPage() {
           logoDark: d.branding?.logoDark || '',
           favicon: d.branding?.favicon || '',
           loginBg: d.branding?.loginBg || '',
+          loginHeadline: d.branding?.loginHeadline || '',
+          loginSubtext: d.branding?.loginSubtext || '',
+          appIcon: d.branding?.appIcon || '',
+          googleAllowSignup: d.google?.allowSignup !== false,
           emailHost: d.email?.host || '',
           emailPort: String(d.email?.port || '587'),
           emailUser: d.email?.user || '',
@@ -293,10 +297,14 @@ export default function SiteSettingsPage() {
           <ImageUploadInput label="Logo" value={settings.logo || ''} onChange={v => setS('logo', v)} hint="Recommended: 200×60px, PNG/SVG with transparent background" folder="branding" />
           <ImageUploadInput label="Dark Logo (optional)" value={settings.logoDark || ''} onChange={v => setS('logoDark', v)} hint="Shown on dark backgrounds. Recommended: 200×60px, PNG/SVG" folder="branding" />
           <ImageUploadInput label="Favicon" value={settings.favicon || ''} onChange={v => setS('favicon', v)} hint="Recommended: 32×32px or 64×64px, .ico/.png" folder="branding" />
-          <ImageUploadInput label="Login Background" value={settings.loginBg || ''} onChange={v => setS('loginBg', v)} hint="Recommended: 1920×1080px, JPG/PNG" folder="branding" />
+          <ImageUploadInput label="App Icon (PWA / Install App)" value={settings.appIcon || ''} onChange={v => setS('appIcon', v)} hint="Square icon-only mark shown on the installed app. Recommended: 512×512px PNG. Leave empty to use the logo." folder="branding" />
+          <ImageUploadInput label="Login Page Image" value={settings.loginBg || ''} onChange={v => setS('loginBg', v)} hint="Shown on the left side of the login &amp; signup pages. Recommended: 1200×1600px, JPG/PNG" folder="branding" />
+          <Field label="Login Headline" desc="Big text on the login page image — leave empty for the default"><input type="text" value={settings.loginHeadline || ''} onChange={e => setS('loginHeadline', e.target.value)} className={ic} placeholder="Grow your business on WhatsApp" autoComplete="off" /></Field>
+          <Field label="Login Subtext" desc="Line under the headline"><textarea rows={2} value={settings.loginSubtext || ''} onChange={e => setS('loginSubtext', e.target.value)} className={tc} placeholder="One platform for chats, campaigns and automation." /></Field>
+          <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={settings.googleAllowSignup !== false} onChange={e => { setS('googleAllowSignup', e.target.checked); saveSettings('google', { allowSignup: e.target.checked }); }} className="rounded border-gray-300" />Allow new accounts to be created with &quot;Continue with Google&quot;</label>
           <Field label="Tagline" desc="Shown under the logo — change or leave empty for white label"><input type="text" value={settings.tagline || ''} onChange={e => setS('tagline', e.target.value)} className={ic} autoComplete="off" /></Field>
           <p className="text-xs text-gray-400">To rename the panel, change App Name in Business Info. After uploading a new logo, do a hard refresh (Ctrl+F5) to see it immediately.</p>
-          <button onClick={() => saveSettings('branding', { logo: settings.logo, logoDark: settings.logoDark, favicon: settings.favicon, loginBg: settings.loginBg, tagline: settings.tagline })} disabled={saving} className={bc}><Save className="w-4 h-4" />{saving ? 'Saving...' : 'Save Branding'}</button>
+          <button onClick={() => saveSettings('branding', { logo: settings.logo, logoDark: settings.logoDark, favicon: settings.favicon, loginBg: settings.loginBg, loginHeadline: settings.loginHeadline, loginSubtext: settings.loginSubtext, appIcon: settings.appIcon, tagline: settings.tagline })} disabled={saving} className={bc}><Save className="w-4 h-4" />{saving ? 'Saving...' : 'Save Branding'}</button>
         </div>
       )}
 
