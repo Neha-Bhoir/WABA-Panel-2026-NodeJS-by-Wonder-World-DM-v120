@@ -4,6 +4,9 @@ import { Toaster } from 'react-hot-toast';
 import SeoHead from '@/components/SeoHead';
 import SiteTheme from '@/components/SiteTheme';
 import PwaProvider from '@/components/PwaProvider';
+import SiteContentProvider from '@/components/SiteContentProvider';
+import { DEFAULT_THEME } from '@/lib/siteTheme';
+import { publicJson } from '@/lib/serverSite';
 import './globals.css';
 
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://wabapanel.com').replace(/\/$/, '');
@@ -15,37 +18,14 @@ const DEFAULT_DESC = 'WabaPanel is a complete WhatsApp Business API platform: te
 // Re-evaluate branding at request time so each self-hosted install shows its own name/logo
 export const dynamic = 'force-dynamic';
 
-async function fetchJson(url: string) {
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 2500);
-    const r = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
-    clearTimeout(t);
-    if (!r.ok) return null;
-    return await r.json();
-  } catch { return null; }
-}
-
-// Server-side fetch base: prefer INTERNAL_API_URL (localhost backend) to avoid
-// hairpin routing to the public domain, then absolute NEXT_PUBLIC_API_URL, then host-derived.
-function serverApiBase(): string {
-  const internal = (process.env.INTERNAL_API_URL || '').replace(/\/$/, '');
-  if (internal) return internal;
-  if (!API_BASE.startsWith('/')) return API_BASE;
-  const h = headers();
-  const host = h.get('host') || '';
-  const proto = h.get('x-forwarded-proto') || 'https';
-  return host ? `${proto}://${host}${API_BASE}` : API_BASE;
-}
-
 // White-label: canonical/OG/JSON-LD site URL must be the panel's OWN domain, not
 // the master default. Prefer an explicit NEXT_PUBLIC_SITE_URL (set on master),
 // otherwise derive it from the incoming request host so no install leaks wabapanel.com.
-function siteUrlFor(): string {
+async function siteUrlFor(): Promise<string> {
   const env = (process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/$/, '');
   if (env) return env;
   try {
-    const h = headers();
+    const h = await headers();
     const host = h.get('host') || '';
     const proto = h.get('x-forwarded-proto') || 'https';
     if (host) return `${proto}://${host}`.replace(/\/$/, '');
@@ -54,10 +34,9 @@ function siteUrlFor(): string {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const base = serverApiBase();
   const [brandRes, contentRes] = await Promise.all([
-    fetchJson(`${base}/public/branding`),
-    fetchJson(`${base}/public/site-content`),
+    publicJson('/public/branding'),
+    publicJson('/public/site-content'),
   ]);
   const brand = brandRes?.data || {};
   const seo = contentRes?.data?.seo || {};
@@ -77,7 +56,7 @@ export async function generateMetadata(): Promise<Metadata> {
   // brand logo exists — this makes the panel's own logo show as the installed app icon.
   const appleIcon: string = brand.logo ? `${API_BASE}/public/pwa-icon-192.png` : (brand.favicon || '/icons/icon-192.png');
 
-  const site = siteUrlFor();
+  const site = await siteUrlFor();
   return {
     metadataBase: new URL(site),
     title: { default: title, template: brandName !== 'WabaPanel' ? `%s | ${brandName}` : '%s | WabaPanel' },
@@ -170,29 +149,34 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const base = serverApiBase();
-  const [brandRes, contentRes] = await Promise.all([
-    fetchJson(`${base}/public/branding`),
-    fetchJson(`${base}/public/site-content`),
+  const [brandRes, contentRes, settingsRes, themeRes] = await Promise.all([
+    publicJson('/public/branding'),
+    publicJson('/public/site-content'),
+    publicJson('/public/site-settings'),
+    publicJson('/public/site-theme'),
   ]);
   const brand = brandRes?.data || {};
   const seo = contentRes?.data?.seo || {};
+  const siteContent = contentRes?.success ? contentRes.data : null;
+  const bizName: string = settingsRes?.data?.business?.name || '';
+  const siteTheme = themeRes?.data ? { ...DEFAULT_THEME, ...themeRes.data } : null;
   const brandName: string = brand.name || 'WabaPanel';
   const orgName: string = seo.organizationName || brandName;
   const desc: string = (seo.metaDescription && !/wabapanel/i.test(seo.metaDescription)) ? seo.metaDescription : `${brandName} — WhatsApp Business API CRM & AI automation platform with team inbox, AI chatbot, bot flow builder, broadcasts, drip campaigns, sales pipeline and AI voice calling.`;
-  const jsonLd = buildJsonLd(siteUrlFor(), orgName, brandName, desc);
+  const jsonLd = buildJsonLd(await siteUrlFor(), orgName, brandName, desc);
   return (
     <html lang="en">
       <body className="antialiased">
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <script dangerouslySetInnerHTML={{ __html: `window.__BRAND__=${JSON.stringify(brand)};` }} />
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var r=document.documentElement;var c=localStorage.getItem('brandColor');if(c){r.classList.add('brand-themed');r.style.setProperty('--brand',c);}var f=localStorage.getItem('brandFont');if(f&&f!=='Inter'){r.style.setProperty('--app-font',"'"+f+"'");}}catch(e){}})();` }} />
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var K='__chunk_reload__';function chunk(m){m=String(m||'');return /Loading chunk [\\d]+ failed|ChunkLoadError|Loading CSS chunk|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(m);}function fix(m){if(!chunk(m))return;var last=+(sessionStorage.getItem(K)||0);if(Date.now()-last<10000)return;sessionStorage.setItem(K,String(Date.now()));window.location.reload();}window.addEventListener('error',function(e){fix((e&&e.message)||(e&&e.error&&e.error.message));},true);window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;fix(r&&(r.message||r.name||r));});}catch(e){}})();` }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
         <SeoHead />
-        <SiteTheme />
+        <SiteTheme initial={siteTheme} />
         <PwaProvider />
-        {children}
+        <SiteContentProvider content={siteContent} bizName={bizName}>{children}</SiteContentProvider>
         <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
       </body>
     </html>
