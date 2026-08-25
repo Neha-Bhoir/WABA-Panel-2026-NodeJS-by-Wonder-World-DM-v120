@@ -1,14 +1,17 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
+import { useCurrency, sym } from '@/lib/currency';
 import { Bell, Search, ChevronDown, Wallet, Building2, RefreshCw, X, Globe } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useI18n, LANGUAGES } from "@/lib/i18n";
 import api from "@/lib/api";
 import PwaInstallButton from "@/components/PwaInstallButton";
+import ThemeToggle from "@/components/layout/ThemeToggle";
 
 interface Notification { _id: string; action: string; resource: string; details: string; createdAt: string; user?: { name: string }; }
 
 export default function Header({ isAdmin }: { isAdmin?: boolean } = {}) {
+  useCurrency();
   const { user, workspaces, currentWorkspace, switchWorkspace } = useAuthStore();
   const [showWsDropdown, setShowWsDropdown] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -58,10 +61,11 @@ export default function Header({ isAdmin }: { isAdmin?: boolean } = {}) {
       </div>
       <div className="flex items-center gap-3">
         <PwaInstallButton />
+        <ThemeToggle />
         {!isAdmin && user?.role !== "super_admin" && user?.role !== "admin" && (
           <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/30 ring-1 ring-inset ring-emerald-600/10 rounded-full">
             <Wallet className="w-4 h-4 text-emerald-600" />
-            <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(user?.walletBalance || 0)}</span>
+            <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{sym()}{Number(user?.walletBalance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
         )}
         {!isAdmin && (
