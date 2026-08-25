@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import WaTextarea from '@/components/ui/WaTextarea';
-import { Plus, RefreshCw, Search, Eye, Trash2, Clock, CheckCircle, XCircle, Image as ImageIcon, Video, File, Phone, ExternalLink, X, ChevronDown } from 'lucide-react';
+import { Plus, RefreshCw, Search, Eye, Trash2, Clock, CheckCircle, XCircle, Image as ImageIcon, Video, File, Phone, ExternalLink, X, ChevronDown, BookOpen, Flag } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -12,6 +12,22 @@ import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
 import { templateApi, mediaApi } from "@/lib/api";
 import type { Template } from '@/types';
 import toast from 'react-hot-toast';
+
+interface LibraryPreset {
+  name: string;
+  title: string;
+  industry: string;
+  industryLabel: string;
+  category: string;
+  language: string;
+  header: { type: string; content: string };
+  body: string;
+  footer: string;
+  buttons: { type: string; text: string }[];
+  alreadyAdded?: boolean;
+}
+
+interface LibraryIndustry { key: string; label: string }
 
 interface TemplateButton {
   type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'CATALOG';
@@ -82,7 +98,16 @@ export default function TemplatesPage() {
   const [showPreview, setShowPreview] = useState<Template | null>(null);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
   const [showBtnMenu, setShowBtnMenu] = useState(false);
+  const [showLibrary, setShowLibrary] = useState(false);
+  const [libLoading, setLibLoading] = useState(false);
+  const [libPresets, setLibPresets] = useState<LibraryPreset[]>([]);
+  const [libIndustries, setLibIndustries] = useState<LibraryIndustry[]>([]);
+  const [libIndustry, setLibIndustry] = useState('all');
+  const [libSearch, setLibSearch] = useState('');
   const [form, setForm] = useState({
     name: '', category: 'MARKETING', language: 'en',
     headerType: 'none' as 'none' | 'text' | 'image' | 'video' | 'document',
@@ -97,6 +122,21 @@ export default function TemplatesPage() {
   });
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [flagTpl, setFlagTpl] = useState<Template | null>(null);
+  const [flagCategory, setFlagCategory] = useState('');
+  const [flagging, setFlagging] = useState(false);
+  // Meta blocks a category change on an approved template — the dialog then offers
+  // to submit a copy of the same content under the requested category.
+  const [flagCopyName, setFlagCopyName] = useState('');
+
+  // Show why an upload failed instead of a bare "Upload failed".
+  const uploadErrorMessage = (err: unknown) => {
+    const e = err as { response?: { status?: number; data?: { message?: string } }; message?: string };
+    const status = e.response?.status;
+    if (status === 413) return 'File too large for the server. Use an image under 5 MB.';
+    if (status === 401 || status === 403) return 'Session expired. Please log in again and retry.';
+    return e.response?.data?.message || e.message || 'Upload failed';
+  };
 
   const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -110,20 +150,70 @@ export default function TemplatesPage() {
       const url = res.data?.data?.url || res.data?.url || "";
       setForm(f => ({ ...f, headerMediaUrl: url }));
       toast.success("File uploaded!");
-    } catch { toast.error("Upload failed"); }
+    } catch (err) { toast.error(uploadErrorMessage(err)); }
     setUploading(false);
   };
 
   const fetchTemplates = async () => {
     setLoading(true);
     try {
-      const res = await templateApi.list({ status: filter === 'all' ? undefined : filter, search });
+      const res = await templateApi.list({ status: filter === 'all' ? undefined : filter, search, page, limit: pageSize });
       setTemplates(res.data.data || []);
+      setTotal(res.data.pagination?.total ?? (res.data.data || []).length);
     } catch { /* empty */ }
     setLoading(false);
   };
 
-  useEffect(() => { fetchTemplates(); }, [filter, search]);
+  useEffect(() => { fetchTemplates(); }, [filter, search, page, pageSize]);
+  useEffect(() => { setPage(1); }, [filter, search, pageSize]);
+
+  const openLibrary = async () => {
+    setShowLibrary(true);
+    setLibLoading(true);
+    try {
+      const res = await templateApi.library();
+      setLibPresets(res.data.data.templates || []);
+      setLibIndustries(res.data.data.industries || []);
+    } catch {
+      toast.error('Could not load the template library');
+    }
+    setLibLoading(false);
+  };
+
+  // Library presets open in the normal editor so the text can be changed before
+  // it goes to Meta — the preset itself is never submitted as-is.
+  const editLibraryPreset = (preset: LibraryPreset) => {
+    setForm({
+      name: preset.name,
+      category: (preset.category || 'marketing').toUpperCase(),
+      language: preset.language || 'en',
+      headerType: (preset.header?.type === 'text' ? 'text' : 'none'),
+      headerText: preset.header?.type === 'text' ? (preset.header.content || '') : '',
+      headerMediaUrl: '',
+      bodyText: preset.body || '',
+      footerText: preset.footer || '',
+      buttons: (preset.buttons || []).map((b) => ({
+        type: b.type === 'url' ? 'URL' : b.type === 'phone' ? 'PHONE_NUMBER' : b.type === 'catalog' ? 'CATALOG' : 'QUICK_REPLY',
+        text: b.text || '',
+        url: '',
+        phoneNumber: '',
+      })) as TemplateButton[],
+      isCarousel: false,
+      cards: [],
+      authButtonText: 'Copy Code',
+      authCodeExpiry: 10,
+      authSecurityRec: true,
+    });
+    setShowLibrary(false);
+    setView('create');
+  };
+
+  const visiblePresets = libPresets.filter((p) => {
+    if (libIndustry !== 'all' && p.industry !== libIndustry) return false;
+    if (!libSearch.trim()) return true;
+    const q = libSearch.trim().toLowerCase();
+    return `${p.title} ${p.body} ${p.industryLabel}`.toLowerCase().includes(q);
+  });
 
   const handleSync = async () => {
     setSyncing(true);
@@ -263,8 +353,34 @@ export default function TemplatesPage() {
       const url = res.data?.data?.url || res.data?.url || '';
       updateCard(ci, { mediaUrl: url });
       toast.success('Uploaded');
-    } catch { toast.error('Upload failed'); }
+    } catch (err) { toast.error(uploadErrorMessage(err)); }
     setUploading(false);
+  };
+
+  // Re-submit a template to Meta for review, optionally under a different category.
+  const submitFlagReview = async (createCopy = false) => {
+    if (!flagTpl) return;
+    setFlagging(true);
+    try {
+      await templateApi.flagForReview(flagTpl._id, {
+        category: flagCategory || undefined,
+        createCopy: createCopy || undefined,
+        copyName: createCopy ? flagCopyName : undefined,
+      });
+      toast.success(createCopy ? 'Copy created and sent to Meta for review' : 'Template sent to Meta for review');
+      setFlagTpl(null);
+      setFlagCopyName('');
+      fetchTemplates();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string; code?: string; suggestedName?: string } } };
+      const data = error.response?.data;
+      if (data?.code === 'category_locked') {
+        setFlagCopyName(data.suggestedName || `${flagTpl.name}_${flagCategory}`);
+      } else {
+        toast.error(data?.message || 'Could not send for review');
+      }
+    }
+    setFlagging(false);
   };
 
   const handleDelete = async (id: string) => {
@@ -303,7 +419,12 @@ export default function TemplatesPage() {
       </div>
     ) },
     { key: 'actions', title: 'Action', render: (t: Template) => (
-      <button onClick={() => handleDelete(t._id)} className="p-1.5 hover:bg-red-50 rounded-lg"><Trash2 className="w-4 h-4 text-red-400" /></button>
+      <div className="flex items-center gap-1">
+        {t.category !== 'authentication' && (
+          <button onClick={() => { setFlagTpl(t); setFlagCategory(''); setFlagCopyName(''); }} className="p-1.5 hover:bg-amber-50 rounded-lg" title="Flag for review"><Flag className="w-4 h-4 text-amber-500" /></button>
+        )}
+        <button onClick={() => handleDelete(t._id)} className="p-1.5 hover:bg-red-50 rounded-lg" title="Delete"><Trash2 className="w-4 h-4 text-red-400" /></button>
+      </div>
     )},
   ];
 
@@ -461,9 +582,11 @@ export default function TemplatesPage() {
                           <select value={b.type} onChange={e => updateCardButton(ci, bi, { type: e.target.value as TemplateButton['type'] })} className="px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white">
                             <option value="QUICK_REPLY">Quick Reply</option>
                             <option value="URL">URL</option>
+                            <option value="PHONE_NUMBER">Call</option>
                           </select>
                           <input value={b.text} onChange={e => updateCardButton(ci, bi, { text: e.target.value })} placeholder="Button text" maxLength={25} className="flex-1 px-2 py-1.5 border border-gray-200 rounded-lg text-xs" />
                           {b.type === 'URL' && <input value={b.url || ''} onChange={e => updateCardButton(ci, bi, { url: e.target.value })} placeholder="https://..." className="flex-1 px-2 py-1.5 border border-gray-200 rounded-lg text-xs" />}
+                          {b.type === 'PHONE_NUMBER' && <input value={b.phoneNumber || ''} onChange={e => updateCardButton(ci, bi, { phoneNumber: e.target.value })} placeholder="+91 98765 43210" className="flex-1 px-2 py-1.5 border border-gray-200 rounded-lg text-xs" />}
                           {card.buttons.length > 1 && <button onClick={() => updateCard(ci, { buttons: card.buttons.filter((_, j) => j !== bi) })}><X className="w-3.5 h-3.5 text-red-400" /></button>}
                         </div>
                       ))}
@@ -563,6 +686,7 @@ export default function TemplatesPage() {
           <p className="text-gray-500 text-sm mt-1">Manage WhatsApp message templates</p>
         </div>
         <div className="flex gap-2">
+          <Button variant="outline" icon={<BookOpen className="w-4 h-4" />} onClick={openLibrary}>Template Library</Button>
           <Button variant="outline" icon={<RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />} onClick={handleSync} loading={syncing}>Synchronize with WhatsApp</Button>
           <Button icon={<Plus className="w-4 h-4" />} onClick={() => { resetForm(); setView('create'); }}>Add Template Message</Button>
         </div>
@@ -581,10 +705,123 @@ export default function TemplatesPage() {
               {f === 'pending' ? 'In Review' : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
+          <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}
+            className="px-3 py-1.5 text-sm rounded-lg bg-white border border-gray-200 text-gray-600">
+            {[5, 20, 50, 100, 200, 500].map((n) => <option key={n} value={n}>{n} / page</option>)}
+          </select>
         </div>
       </div>
 
       <Table columns={columns} data={templates} loading={loading} onBulkDelete={async (ids) => { await Promise.all(ids.map((id) => templateApi.delete(id).catch(() => null))); fetchTemplates(); }} />
+
+      {total > 0 && (
+        <div className="flex items-center justify-between text-sm text-gray-600">
+          <span>
+            Showing {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, total)} of {total} templates
+          </span>
+          <div className="flex gap-2">
+            <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
+              className="px-3 py-1.5 rounded-lg bg-white border border-gray-200 disabled:opacity-40">Previous</button>
+            <span className="px-2 py-1.5">Page {page} / {Math.max(1, Math.ceil(total / pageSize))}</span>
+            <button onClick={() => setPage((p) => (p * pageSize < total ? p + 1 : p))} disabled={page * pageSize >= total}
+              className="px-3 py-1.5 rounded-lg bg-white border border-gray-200 disabled:opacity-40">Next</button>
+          </div>
+        </div>
+      )}
+
+      {/* Ready-made template library */}
+      <Modal isOpen={showLibrary} onClose={() => setShowLibrary(false)} title="Template Library — ready-made templates for Indian businesses" size="xl">
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input type="text" placeholder="Search template (offer, order, fee, appointment...)" value={libSearch} onChange={(e) => setLibSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <select value={libIndustry} onChange={(e) => setLibIndustry(e.target.value)}
+              className="px-3 py-2 text-sm rounded-lg bg-white border border-gray-200 text-gray-700 sm:max-w-xs">
+              <option value="all">All industries</option>
+              {libIndustries.map((ind) => <option key={ind.key} value={ind.key}>{ind.label}</option>)}
+            </select>
+          </div>
+          <p className="text-xs text-gray-500">
+            Pick a template, edit the text as you like, then submit it to Meta for approval. Variables like {'{{1}}'} are filled
+            with contact details or your own values while sending.
+          </p>
+          {libLoading ? (
+            <p className="text-sm text-gray-400 py-8 text-center">Loading templates…</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto pr-1">
+              {visiblePresets.map((p) => (
+                <div key={p.name} className="border border-gray-200 rounded-lg p-3 flex flex-col gap-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-medium text-gray-900 text-sm">{p.title}</p>
+                      <p className="text-xs text-gray-400">{p.industryLabel}</p>
+                    </div>
+                    <Badge variant={p.category === 'marketing' ? 'warning' : p.category === 'authentication' ? 'info' : 'success'}>{p.category}</Badge>
+                  </div>
+                  {p.header.type === 'text' && p.header.content && (
+                    <p className="text-xs font-semibold text-gray-700">{p.header.content}</p>
+                  )}
+                  <p className="text-xs text-gray-600 whitespace-pre-wrap">{p.body || 'OTP template — Meta generates the text.'}</p>
+                  {p.footer && <p className="text-[11px] text-gray-400">{p.footer}</p>}
+                  {p.buttons.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {p.buttons.map((b, i) => (
+                        <span key={i} className="text-[11px] px-2 py-0.5 rounded border border-emerald-200 text-emerald-700 bg-emerald-50">{b.text}</span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-auto pt-1">
+                    {p.alreadyAdded ? (
+                      <span className="text-xs text-gray-400">Already added</span>
+                    ) : (
+                      <Button size="sm" onClick={() => editLibraryPreset(p)}>Edit & submit</Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {!visiblePresets.length && <p className="text-sm text-gray-400 py-6">No template matches your search.</p>}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Flag for review */}
+      <Modal isOpen={!!flagTpl} onClose={() => { setFlagTpl(null); setFlagCopyName(''); }} title="Flag template for review" size="md">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600">
+            <span className="font-medium text-gray-900">{flagTpl?.name}</span> will be sent back to Meta for review.
+            Its status becomes “In Review” until Meta decides.
+          </p>
+          <Select label="Review under category" value={flagCategory}
+            onChange={(e) => { setFlagCategory(e.target.value); setFlagCopyName(''); }}
+            options={[
+              { value: '', label: `Keep current (${flagTpl?.category || ''})` },
+              { value: 'utility', label: 'Utility' },
+              { value: 'marketing', label: 'Marketing' },
+            ]} />
+          {flagTpl?.status === 'approved' && !!flagCategory && flagCategory !== flagTpl?.category && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+              <p className="text-xs text-amber-800">
+                Meta does not allow changing the category of an approved template. Submit a copy of the same
+                content under <span className="font-medium">{flagCategory}</span> instead — the approved template stays as it is.
+              </p>
+              <Input label="New template name" value={flagCopyName || `${flagTpl?.name}_${flagCategory}`}
+                onChange={(e) => setFlagCopyName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))} />
+              <Button size="sm" onClick={() => submitFlagReview(true)} loading={flagging}>
+                Create {flagCategory} copy &amp; submit
+              </Button>
+            </div>
+          )}
+          <p className="text-xs text-gray-400">Meta limits how often an approved template can be edited (about 10 times a month).</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { setFlagTpl(null); setFlagCopyName(''); }}>Cancel</Button>
+            <Button onClick={() => submitFlagReview(false)} loading={flagging}>Send for review</Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Preview Modal */}
       <Modal isOpen={!!showPreview} onClose={() => setShowPreview(null)} title={showPreview?.name || 'Template Preview'} size="md">
