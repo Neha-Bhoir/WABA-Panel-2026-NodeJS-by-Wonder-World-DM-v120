@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useRef } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { Upload, Copy, Check } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export default function ManualPaymentModal({ isOpen, onClose, amount, info, submitting, onConfirm }: Props) {
+  useCurrency();
   const [reference, setReference] = useState('');
   const [proofUrl, setProofUrl] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -69,10 +71,10 @@ export default function ManualPaymentModal({ isOpen, onClose, amount, info, subm
   const noDetails = !info.upiId && !info.qrImageUrl && !info.accountDetails;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Manual Payment · ₹${amount.toLocaleString()}`}>
+    <Modal isOpen={isOpen} onClose={onClose} title={`Manual Payment · ${sym()}${amount.toLocaleString()}`}>
       <div className="space-y-4">
         <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 space-y-3">
-          <p className="text-sm font-semibold text-gray-800">Step 1 — Pay ₹{amount.toLocaleString()} using the details below:</p>
+          <p className="text-sm font-semibold text-gray-800">Step 1 — Pay {sym()}{amount.toLocaleString()} using the details below:</p>
           {noDetails && (
             <p className="text-sm text-amber-600">The admin hasn&apos;t set up payment details (UPI/QR) yet. Please contact the admin.</p>
           )}
