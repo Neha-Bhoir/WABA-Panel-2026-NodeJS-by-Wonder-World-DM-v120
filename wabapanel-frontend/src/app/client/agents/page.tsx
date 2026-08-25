@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Trash2, Users, UserPlus, ShieldCheck, LogIn } from 'lucide-react';
+import { Trash2, Users, UserPlus, ShieldCheck, LogIn, Pencil } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -13,7 +13,7 @@ import { PERMISSION_TREE } from '@/components/layout/ClientSidebar';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-interface Agent { _id: string; name: string; email: string; phone?: string; role: string; status: string; avatar?: string; lastActive?: string; conversationsHandled?: number; permissions?: string[]; allowedChannels?: string[]; inboxScope?: string; }
+interface Agent { _id: string; name: string; email: string; phone?: string; role: string; status: string; avatar?: string; lastActive?: string; conversationsHandled?: number; permissions?: string[]; allowedChannels?: string[]; inboxScope?: string; maskNumbers?: boolean; }
 
 // Expandable permission tree: check a section to grant the whole menu, or expand
 // it to grant only specific sub-pages.
@@ -86,14 +86,19 @@ export default function AgentsPage() {
   const [loading, setLoading] = useState(true);
   const [showAgentModal, setShowAgentModal] = useState(false);
   const [showTeamModal, setShowTeamModal] = useState(false);
-  const [agentForm, setAgentForm] = useState({ name: '', email: '', password: '', role: 'agent' });
+  const [agentForm, setAgentForm] = useState({ name: '', email: '', password: '', phone: '', role: 'agent' });
   const [agentPerms, setAgentPerms] = useState<string[]>([]);
   const [agentChans, setAgentChans] = useState<string[]>([]);
   const [agentScope, setAgentScope] = useState<string>('all');
+  const [agentMask, setAgentMask] = useState(false);
   const [permAgent, setPermAgent] = useState<Agent | null>(null);
   const [permEdit, setPermEdit] = useState<string[]>([]);
   const [chanEdit, setChanEdit] = useState<string[]>([]);
   const [scopeEdit, setScopeEdit] = useState<string>('all');
+  const [maskEdit, setMaskEdit] = useState(false);
+  const [phoneEdit, setPhoneEdit] = useState<string>('');
+  const [editAgent, setEditAgent] = useState<Agent | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', password: '', status: 'active' });
   const [teamForm, setTeamForm] = useState({ name: '', description: '', members: [] as string[] });
   const [submitting, setSubmitting] = useState(false);
 
@@ -110,10 +115,10 @@ export default function AgentsPage() {
     setSubmitting(true);
 
     try {
-      await teamApi.addAgent({ ...agentForm, permissions: agentPerms, allowedChannels: agentChans, inboxScope: agentScope });
+      await teamApi.addAgent({ ...agentForm, permissions: agentPerms, allowedChannels: agentChans, inboxScope: agentScope, maskNumbers: agentMask });
       toast.success('Agent added');
       setShowAgentModal(false);
-      setAgentForm({ name: '', email: '', password: '', role: 'agent' });
+      setAgentForm({ name: '', email: '', password: '', phone: '', role: 'agent' });
       setAgentPerms([]); setAgentChans([]); setAgentScope('all');
       teamApi.listAgents().then(r => setAgents(r.data.data || []));
     } catch (err: unknown) {
@@ -160,8 +165,12 @@ export default function AgentsPage() {
     )},
     { key: 'actions', title: '', render: (a: Agent) => (
       <div className="flex gap-1">
-        <button title="Permissions — control which modules this agent can access" onClick={() => { setPermAgent(a); setPermEdit(a.permissions || []); setChanEdit(a.allowedChannels || []); setScopeEdit(a.inboxScope || 'all'); }}
+        <button title="Permissions — control which modules this agent can access" onClick={() => { setPermAgent(a); setPermEdit(a.permissions || []); setChanEdit(a.allowedChannels || []); setScopeEdit(a.inboxScope || 'all'); setMaskEdit(!!a.maskNumbers); setPhoneEdit(a.phone || ''); }}
           className="p-1 hover:bg-indigo-50 rounded"><ShieldCheck className="w-4 h-4 text-indigo-500" /></button>
+        <button title="Edit profile — name, email, mobile number, password" onClick={() => {
+          setEditAgent(a);
+          setEditForm({ name: a.name || '', email: a.email || '', phone: a.phone || '', password: '', status: a.status || 'active' });
+        }} className="p-1 hover:bg-blue-50 rounded"><Pencil className="w-4 h-4 text-blue-500" /></button>
         <button title="Login as this agent" onClick={async () => {
           try {
             const res = await teamApi.loginAsAgent(a._id);
@@ -193,12 +202,12 @@ export default function AgentsPage() {
     <div className="space-y-6">
       <div className="page-hero flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Agents & Teams</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Teams & Agents</h1>
           <p className="text-gray-500 text-sm mt-1">Manage team members</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" icon={<Users className="w-4 h-4" />} onClick={() => setShowTeamModal(true)}>New Team</Button>
-          <Button icon={<UserPlus className="w-4 h-4" />} onClick={() => { setAgentForm({ name: '', email: '', password: '', role: 'agent' }); setAgentPerms([]); setAgentChans([]); setAgentScope('all'); setShowAgentModal(true); }}>Add Agent</Button>
+          <Button icon={<UserPlus className="w-4 h-4" />} onClick={() => { setAgentForm({ name: '', email: '', password: '', phone: '', role: 'agent' }); setAgentPerms([]); setAgentChans([]); setAgentScope('all'); setShowAgentModal(true); }}>Add Agent</Button>
         </div>
       </div>
 
@@ -262,6 +271,7 @@ export default function AgentsPage() {
           <Input label="Name" value={agentForm.name} onChange={(e) => setAgentForm({ ...agentForm, name: e.target.value })} required />
           <Input label="Email" type="email" value={agentForm.email} onChange={(e) => setAgentForm({ ...agentForm, email: e.target.value })} required />
           <Input label="Password" type="password" value={agentForm.password} onChange={(e) => setAgentForm({ ...agentForm, password: e.target.value })} required />
+          <Input label="WhatsApp number (for follow-up alerts)" value={agentForm.phone} onChange={(e) => setAgentForm({ ...agentForm, phone: e.target.value })} placeholder="e.g. 9876543210" />
           {agentForm.role === 'agent' && (
             <div className="border rounded-lg p-3 bg-indigo-50/40 border-indigo-100">
               <p className="text-xs font-medium text-gray-700 mb-1">Module Access (optional)</p>
@@ -287,8 +297,18 @@ export default function AgentsPage() {
             </div>
           )}
           {agentForm.role === 'agent' && (
-            <Select label="Chat visibility" value={agentScope} onChange={(e) => setAgentScope(e.target.value)}
-              options={[{ value: 'all', label: 'All chats' }, { value: 'assigned', label: 'Only chats assigned to this agent' }]} />
+            <>
+              <Select label="Chat visibility" value={agentScope} onChange={(e) => setAgentScope(e.target.value)}
+                options={[{ value: 'all', label: 'All chats' }, { value: 'assigned', label: 'Only chats assigned to this agent' }]} />
+              <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer border rounded-lg px-3 py-2 hover:bg-gray-50">
+                <input type="checkbox" checked={agentMask} className="w-4 h-4 mt-0.5 accent-indigo-600"
+                  onChange={() => setAgentMask(v => !v)} />
+                <span>
+                  Hide customer numbers (number masking)
+                  <span className="block text-xs text-gray-400">Agent sees 91*****500 instead of the full number — in chats, contacts, CRM, exports and API.</span>
+                </span>
+              </label>
+            </>
           )}
           <div className="flex justify-end gap-2 pt-4">
             <Button variant="secondary" onClick={() => setShowAgentModal(false)}>Cancel</Button>
@@ -319,17 +339,56 @@ export default function AgentsPage() {
           </div>
           <Select label="Chat visibility" value={scopeEdit} onChange={(e) => setScopeEdit(e.target.value)}
             options={[{ value: 'all', label: 'All chats' }, { value: 'assigned', label: 'Only chats assigned to this agent' }]} />
+          <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer border rounded-lg px-3 py-2 hover:bg-gray-50">
+            <input type="checkbox" checked={maskEdit} className="w-4 h-4 mt-0.5 accent-indigo-600"
+              onChange={() => setMaskEdit(v => !v)} />
+            <span>
+              Hide customer numbers (number masking)
+              <span className="block text-xs text-gray-400">Agent sees 91*****500 instead of the full number — in chats, contacts, CRM, exports and API.</span>
+            </span>
+          </label>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setPermAgent(null)}>Cancel</Button>
             <Button onClick={async () => {
               if (!permAgent) return;
               try {
-                await teamApi.updateAgent(permAgent._id, { permissions: permEdit, allowedChannels: chanEdit, inboxScope: scopeEdit });
+                await teamApi.updateAgent(permAgent._id, { permissions: permEdit, allowedChannels: chanEdit, inboxScope: scopeEdit, maskNumbers: maskEdit, phone: phoneEdit });
                 toast.success('Permissions updated — the agent will see the changes on next login or page refresh');
                 setPermAgent(null);
                 teamApi.listAgents().then(r => setAgents(r.data.data || []));
               } catch { toast.error('Failed to update permissions'); }
             }}>Save Permissions</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Agent Profile Modal */}
+      <Modal isOpen={!!editAgent} onClose={() => setEditAgent(null)} title={`Edit Agent — ${editAgent?.name || ''}`}>
+        <div className="space-y-4">
+          <Input label="Name" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+          <Input label="Email (login)" type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+          <Input label="WhatsApp number (for follow-up alerts)" value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} placeholder="e.g. 9876543210" />
+          <Input label="New password (leave blank to keep the current one)" type="password" value={editForm.password} onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
+          <Select label="Status" value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+            options={[{ value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended (cannot log in)' }]} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setEditAgent(null)}>Cancel</Button>
+            <Button disabled={submitting} onClick={async () => {
+              if (!editAgent) return;
+              setSubmitting(true);
+              try {
+                await teamApi.updateAgent(editAgent._id, {
+                  name: editForm.name, email: editForm.email, phone: editForm.phone,
+                  status: editForm.status, ...(editForm.password ? { password: editForm.password } : {}),
+                });
+                toast.success('Agent updated');
+                setEditAgent(null);
+                teamApi.listAgents().then(r => setAgents(r.data.data || []));
+              } catch (err: unknown) {
+                const error = err as { response?: { data?: { message?: string } } };
+                toast.error(error.response?.data?.message || 'Failed to update agent');
+              } finally { setSubmitting(false); }
+            }}>Save</Button>
           </div>
         </div>
       </Modal>
