@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import { useRouter } from 'next/navigation';
 import {
   Users, Search, MessageSquare, Phone, StickyNote, Calendar, ShoppingBag,
@@ -48,7 +49,7 @@ const kindMeta: Record<string, { label: string; icon: JSX.Element; cls: string }
 };
 
 const fmtDate = (d: string | number) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const fmtMoney = (n: number) => '₹' + (n || 0).toLocaleString('en-IN');
+const fmtMoney = (n: number) => sym() + (n || 0).toLocaleString('en-IN');
 
 function eventText(e: TimelineEvent): string {
   const d = e.data as Record<string, string | number | boolean>;
@@ -65,6 +66,7 @@ function eventText(e: TimelineEvent): string {
 }
 
 export default function CrmPage() {
+  useCurrency();
   const router = useRouter();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [contacts, setContacts] = useState<CrmContact[]>([]);
