@@ -1,6 +1,6 @@
 'use client';
 import React, { createContext, useContext, useRef, useState, useCallback, useEffect } from 'react';
-import { Phone, PhoneOff, Mic, MicOff, Loader2, ShieldQuestion } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, Loader2, ShieldQuestion, Volume2, Volume1 } from 'lucide-react';
 import { aiCallingApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 
@@ -53,6 +53,8 @@ interface ApiError {
 export default function CallProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<CallState>({ status: 'idle', phone: '', durationSec: 0 });
   const [muted, setMuted] = useState(false);
+  // Call audio output: false = phone/earpiece (normal call), true = loudspeaker.
+  const [speaker, setSpeaker] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -76,6 +78,7 @@ export default function CallProvider({ children }: { children: React.ReactNode }
     }
     answeredRef.current = false;
     setMuted(false);
+    setSpeaker(false);
   }, []);
 
   const endCall = useCallback(async (reason?: CallStatus, msg?: string) => {
@@ -377,6 +380,96 @@ export default function CallProvider({ children }: { children: React.ReactNode }
     setMuted(next);
   };
 
+  // ----- Incoming-call ringer -------------------------------------------
+  // A short repeating tone so an incoming call is audible even when the call
+  // audio itself is silenced (speaker off). Generated with WebAudio so no
+  // asset is needed.
+  const ringRef = useRef<{ ctx: AudioContext; timer: ReturnType<typeof setInterval> } | null>(null);
+
+  const stopRinger = useCallback(() => {
+    if (!ringRef.current) return;
+    clearInterval(ringRef.current.timer);
+    try { ringRef.current.ctx.close(); } catch { /* noop */ }
+    ringRef.current = null;
+  }, []);
+
+  const startRinger = useCallback(() => {
+    if (ringRef.current) return;
+    try {
+      const ctx = new AudioContext();
+      ctx.resume().catch(() => { /* needs a gesture */ });
+      const beep = () => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 480;
+        gain.gain.value = 0.12;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.8);
+      };
+      beep();
+      const timer = setInterval(beep, 2400);
+      ringRef.current = { ctx, timer };
+    } catch { /* audio blocked */ }
+  }, []);
+
+  useEffect(() => {
+    if (state.status === 'incoming') startRinger(); else stopRinger();
+  }, [state.status, startRinger, stopRinger]);
+
+  useEffect(() => stopRinger, [stopRinger]);
+
+  // Audio output devices are only listed with labels once the user has granted
+  // audio permission, so ask for it before trying to switch the speaker.
+  const listOutputs = async (): Promise<MediaDeviceInfo[]> => {
+    let devices = await navigator.mediaDevices.enumerateDevices();
+    let outputs = devices.filter(d => d.kind === 'audiooutput');
+    if (!outputs.length || outputs.every(d => !d.label)) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach(t => t.stop());
+      } catch {
+        toast.error('Allow microphone/audio permission to switch the speaker');
+        return [];
+      }
+      devices = await navigator.mediaDevices.enumerateDevices();
+      outputs = devices.filter(d => d.kind === 'audiooutput');
+    }
+    return outputs;
+  };
+
+  // Route the call audio to the loudspeaker or back to the earpiece/handset.
+  // Browsers that cannot switch the output (iOS Safari, most Android browsers)
+  // always use the loudspeaker; there we silence the call audio instead, so the
+  // ringer and notification sounds keep working.
+  const toggleSpeaker = async () => {
+    const el = audioElRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    const next = !speaker;
+    if (!el) return;
+    if (typeof el.setSinkId !== 'function') {
+      el.muted = next;
+      setSpeaker(next);
+      toast(next
+        ? 'Call audio muted on this device \u2014 this browser cannot switch the output'
+        : 'Call audio on');
+      return;
+    }
+    try {
+      const outputs = await listOutputs();
+      if (!outputs.length) return;
+      const match = next
+        ? outputs.find(d => /speaker|loud/i.test(d.label))
+        : outputs.find(d => /earpiece|handset|receiver|headset|headphone/i.test(d.label));
+      await el.setSinkId(match?.deviceId || 'default');
+      el.muted = false;
+      setSpeaker(next);
+    } catch {
+      toast.error('Could not switch the audio output');
+    }
+  };
+
   const sendPermission = async () => {
     try {
       await aiCallingApi.requestPermission(state.phone);
@@ -448,6 +541,11 @@ export default function CallProvider({ children }: { children: React.ReactNode }
                   className={`w-12 h-12 rounded-full flex items-center justify-center ${muted ? 'bg-gray-200 text-gray-700' : 'bg-gray-100 text-gray-600'} hover:bg-gray-200`}
                   title={muted ? 'Unmute' : 'Mute'}>
                   {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                </button>
+                <button onClick={toggleSpeaker}
+                  className={`w-12 h-12 rounded-full flex items-center justify-center ${speaker ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600'} hover:bg-gray-200`}
+                  title={speaker ? 'Speaker on \u2014 tap to turn off' : 'Speaker off \u2014 tap to turn on'}>
+                  {speaker ? <Volume2 className="w-5 h-5" /> : <Volume1 className="w-5 h-5" />}
                 </button>
                 <button onClick={() => endCall('ended')}
                   className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600"
