@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import Link from 'next/link';
 import {
   MessageSquare, Send, CheckCheck, Eye, AlertCircle, Users, WifiOff, Wallet,
@@ -57,6 +58,7 @@ const SectionTitle = ({ icon, title, accent }: { icon: React.ReactNode; title: s
 );
 
 export default function DashboardPage() {
+  useCurrency();
   const { user, currentWorkspace } = useAuthStore();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -196,7 +198,7 @@ export default function DashboardPage() {
               <div key={r._id} className="flex items-center justify-between border-b border-gray-100 pb-2 last:border-0">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-red-600 truncate">{r.contact?.name || r.contact?.phone || 'Contact'}</p>
-                  <p className="text-xs text-gray-400 truncate">{r.text}</p>
+                  <p className="text-xs text-gray-400 truncate">{r.contact?.phone ? `${r.contact.phone} — ` : ''}{r.text}</p>
                 </div>
                 <span className="text-xs text-red-500 shrink-0">{new Date(r.remindAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
               </div>
@@ -228,8 +230,8 @@ export default function DashboardPage() {
           <L href="/client/wallet"><Card className="!p-4 h-full">
             <div className="flex flex-col gap-1">
               <p className="text-xs text-gray-500">Wallet</p>
-              <p className="text-lg font-bold text-gray-900">₹{(data?.walletBalance || 0).toFixed(0)}</p>
-              <p className="text-[11px] text-gray-400">₹{(data?.spend || 0).toFixed(0)} spent (30d)</p>
+              <p className="text-lg font-bold text-gray-900">{sym()}{(data?.walletBalance || 0).toFixed(0)}</p>
+              <p className="text-[11px] text-gray-400">{sym()}{(data?.spend || 0).toFixed(0)} spent (30d)</p>
             </div>
           </Card></L>
         </div>
@@ -246,7 +248,7 @@ export default function DashboardPage() {
             {([['Marketing', data.rateCard.marketing], ['Utility', data.rateCard.utility], ['Authentication', data.rateCard.authentication], ['Service', data.rateCard.service]] as [string, number][]).map(([label, rate]) => (
               <div key={label} className="border border-gray-100 rounded-xl px-3 py-2.5 bg-gray-50/50">
                 <p className="text-xs text-gray-500">{label}</p>
-                <p className="text-lg font-bold text-gray-900">₹{Number(rate || 0).toFixed(4)}</p>
+                <p className="text-lg font-bold text-gray-900">{sym()}{Number(rate || 0).toFixed(4)}</p>
               </div>
             ))}
           </div>
@@ -266,7 +268,7 @@ export default function DashboardPage() {
         <L href="/client/chat"><StatCard title="Conversations" value={data?.conversations?.total || 0} icon={<MessageSquare className="w-6 h-6" />} color="blue" /></L>
         <L href="/client/chat"><StatCard title="Failed" value={m?.failed || 0} icon={<AlertCircle className="w-6 h-6" />} color="red" /></L>
         <L href="/client/broadcasts"><StatCard title="Campaigns" value={`${data?.campaigns?.running || 0} running / ${data?.campaigns?.total || 0}`} icon={<Megaphone className="w-6 h-6" />} color="purple" /></L>
-        <L href="/client/wallet"><StatCard title="Wallet Balance" value={`₹${(data?.walletBalance || 0).toFixed(2)}`} icon={<Wallet className="w-6 h-6" />} color="emerald" /></L>
+        <L href="/client/wallet"><StatCard title="Wallet Balance" value={`${sym()}${(data?.walletBalance || 0).toFixed(2)}`} icon={<Wallet className="w-6 h-6" />} color="emerald" /></L>
       </div>
 
       <SectionTitle icon={<Phone className="w-4 h-4 text-white" />} title="Business & Operations" accent="bg-gradient-to-br from-blue-500 to-indigo-500" />
@@ -274,7 +276,7 @@ export default function DashboardPage() {
         <L href="/client/ai-calling"><StatCard title="AI Calls" value={`${data?.aiCalls?.total || 0} (${data?.aiCalls?.minutes || 0} min)`} icon={<Phone className="w-6 h-6" />} color="blue" /></L>
         <L href="/client/appointments"><StatCard title="Appointments" value={`${data?.appointments?.upcoming || 0} upcoming / ${data?.appointments?.total || 0}`} icon={<Calendar className="w-6 h-6" />} color="orange" /></L>
         <L href="/client/templates"><StatCard title="Templates" value={`${data?.templates?.approved || 0} approved / ${data?.templates?.total || 0}`} icon={<LayoutTemplate className="w-6 h-6" />} color="purple" /></L>
-        <L href="/client/transactions"><StatCard title="Spend (30d)" value={`₹${(data?.spend || 0).toFixed(2)}`} icon={<Zap className="w-6 h-6" />} color="red" /></L>
+        <L href="/client/transactions"><StatCard title="Spend (30d)" value={`${sym()}${(data?.spend || 0).toFixed(2)}`} icon={<Zap className="w-6 h-6" />} color="red" /></L>
       </div>
 
       {/* Charts */}
@@ -396,7 +398,7 @@ export default function DashboardPage() {
         <L href="/client/orders"><Card className="!p-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center"><Wallet className="w-5 h-5 text-orange-600" /></div>
-            <div><p className="text-xs text-gray-500">Order Revenue</p><p className="text-xl font-bold text-gray-900">₹{(data?.orders?.revenue || 0).toFixed(0)}</p></div>
+            <div><p className="text-xs text-gray-500">Order Revenue</p><p className="text-xl font-bold text-gray-900">{sym()}{(data?.orders?.revenue || 0).toFixed(0)}</p></div>
           </div>
         </Card></L>
       </div>
