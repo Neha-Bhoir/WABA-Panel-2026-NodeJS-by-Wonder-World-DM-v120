@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect } from "react";
+import { useCurrency, sym, symbolFor } from '@/lib/currency';
 import { FileText, CreditCard, Download, Mail, Trash2 } from "lucide-react";
 import { invoiceApi, paymentApi } from "@/lib/api";
 import toast from "react-hot-toast";
@@ -8,6 +9,7 @@ interface InvoiceItem { _id: string; invoiceNumber: string; contact?: { name: st
 interface SubInvoice { _id: string; source?: string; invoiceNumber: string; planName: string; amount: number; currency: string; interval: string; status: string; assignedBy?: string; gateway?: string; startDate?: string; endDate?: string; createdAt: string; }
 
 export default function InvoicesPage() {
+  useCurrency();
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [subscriptions, setSubscriptions] = useState<SubInvoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -136,7 +138,7 @@ export default function InvoicesPage() {
                   <td className="px-4 py-3">{s.planName}<br/><span className="text-xs text-gray-400 capitalize">{s.interval}</span></td>
                   <td className="px-4 py-3 text-xs text-gray-500 capitalize">{s.gateway === "manual" ? "Assigned by admin" : (s.gateway || "—")}</td>
                   <td className="px-4 py-3 text-xs text-gray-500">{fmtDate(s.startDate)} {s.endDate ? "– " + fmtDate(s.endDate) : ""}</td>
-                  <td className="px-4 py-3 text-right font-semibold">{s.currency === "INR" ? "Rs." : s.currency + " "}{s.amount}</td>
+                  <td className="px-4 py-3 text-right font-semibold">{s.source === "payment" && s.status === "completed" ? symbolFor(s.currency) : sym()}{s.amount}</td>
                   <td className="px-4 py-3 text-center"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(s.status)}`}>{s.status}</span></td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">{canInvoice ? (
                     <>
@@ -192,7 +194,7 @@ export default function InvoicesPage() {
                   <td className="px-4 py-3 font-medium">{inv.invoiceNumber}</td>
                   <td className="px-4 py-3">{inv.contact?.name || "—"}<br/><span className="text-xs text-gray-400">{inv.contact?.phone || ""}</span></td>
                   <td className="px-4 py-3 text-xs text-gray-500">{inv.items.map(i => i.name).join(", ") || "—"}</td>
-                  <td className="px-4 py-3 text-right font-semibold">Rs.{inv.total}</td>
+                  <td className="px-4 py-3 text-right font-semibold">{sym()}{inv.total}</td>
                   <td className="px-4 py-3 text-center"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(inv.status)}`}>{inv.status}</span></td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     {inv.status !== "paid" && <button onClick={() => markPaid(inv._id)} className="text-xs text-emerald-600 hover:underline mr-3">Mark Paid</button>}
