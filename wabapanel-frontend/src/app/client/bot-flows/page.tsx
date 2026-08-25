@@ -1,14 +1,17 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Edit, Trash2, Workflow, BarChart3, Sparkles, LayoutTemplate } from 'lucide-react';
+import { Plus, Edit, Trash2, Workflow, BarChart3, Sparkles, LayoutTemplate, Download, Upload, FileBarChart, Copy } from 'lucide-react';
+import FlowMarketplace from '@/components/FlowMarketplace';
+import BotFlowReport from '@/components/BotFlowReport';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
 import Select from '@/components/ui/Select';
-import { botFlowApi } from '@/lib/api';
+import { botFlowApi, tagApi, crmApi, formApi, trackedLinkApi } from '@/lib/api';
+import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
 interface FlowNode { id: string; name?: string; type?: string; text?: string }
@@ -16,26 +19,71 @@ interface BotFlow {
   _id: string; name: string; triggerKeywords: string[]; matchType: string;
   isActive: boolean; nodes: FlowNode[]; updatedAt: string; runs?: number;
   nodeHits?: Record<string, number>; startNode?: string; eventTrigger?: string;
+  eventValue?: string; dateOffsetDays?: number; scheduleMode?: string; scheduleAt?: string;
+  scheduleTime?: string; scheduleWeekday?: number; scheduleDay?: number; audienceTag?: string;
 }
+
+// Events that can auto-start a flow (keyword triggers keep working alongside these)
+const EVENT_OPTIONS = [
+  { value: '', label: 'None (keyword only)' },
+  { value: 'new_lead', label: 'New lead created' },
+  { value: 'tag_added', label: 'Tag added to contact' },
+  { value: 'stage_changed', label: 'CRM stage changed' },
+  { value: 'lead_assigned', label: 'Chat assigned to an agent' },
+  { value: 'deal_won', label: 'Lead closed as WON' },
+  { value: 'deal_lost', label: 'Lead closed as LOST / not interested' },
+  { value: 'form_submitted', label: 'Form submitted' },
+  { value: 'link_qr', label: 'Came from a tracking link / QR code' },
+  { value: 'followup_due', label: 'Follow-up reminder due' },
+  { value: 'session_end', label: '24-hour chat window ended (use a template card)' },
+  { value: 'contact_date', label: 'Contact date (birthday / anniversary / custom)' },
+  { value: 'scheduled', label: 'On a schedule (once / daily / weekly / monthly)' },
+  { value: 'dnp', label: 'Call marked Did-Not-Pick / no answer' },
+  { value: 'order_placed', label: 'Order / cart sent from the catalog' },
+  { value: 'webhook', label: 'External webhook (call a URL from any app / Zapier)' },
+];
+
+const emptyForm = {
+  name: '', keywords: '', matchType: 'exact', eventTrigger: '', eventValue: '',
+  dateOffsetDays: 0, scheduleMode: 'once', scheduleAt: '', scheduleTime: '10:00',
+  scheduleWeekday: 1, scheduleDay: 1, audienceTag: '',
+};
 
 export default function BotFlowsPage() {
   const router = useRouter();
+  const { currentWorkspace } = useAuthStore();
   const [flows, setFlows] = useState<BotFlow[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', keywords: '', matchType: 'exact', eventTrigger: '' });
+  const [form, setForm] = useState({ ...emptyForm });
+  const [tags, setTags] = useState<{ _id: string; name: string }[]>([]);
+  const [stages, setStages] = useState<{ _id: string; name: string }[]>([]);
+  const [forms, setForms] = useState<{ _id: string; title?: string; name?: string }[]>([]);
+  const [trackedLinks, setTrackedLinks] = useState<{ _id: string; title: string }[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [statsFlow, setStatsFlow] = useState<BotFlow | null>(null);
   const [showPreset, setShowPreset] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [showReport, setShowReport] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [aiForm, setAiForm] = useState({ name: '', business: '', goal: '' });
   const [generating, setGenerating] = useState(false);
+  // White-label: the example text shows this panel's own domain, never a fixed brand.
+  const [siteHost, setSiteHost] = useState('yourdomain.com');
+  useEffect(() => { setSiteHost(window.location.hostname.replace(/^www\./, '')); }, []);
+  const webhookUrl = (flowId: string) =>
+    `${(process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')}/ext/webhook/${currentWorkspace?._id || ''}/${flowId}`;
 
   const load = () => {
     botFlowApi.list().then(r => setFlows(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
   };
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    tagApi.list().then(r => setTags(r.data.data || [])).catch(() => {});
+    crmApi.stages().then(r => setStages(r.data.data || [])).catch(() => {});
+    formApi.list().then(r => setForms(r.data.data || [])).catch(() => {});
+    trackedLinkApi.list().then(r => setTrackedLinks(r.data.data || [])).catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     if (!form.name) { toast.error('Name is required'); return; }
@@ -44,6 +92,14 @@ export default function BotFlowsPage() {
       triggerKeywords: form.keywords.split(',').map(k => k.trim()).filter(Boolean),
       matchType: form.matchType,
       eventTrigger: form.eventTrigger,
+      eventValue: form.eventValue,
+      dateOffsetDays: Number(form.dateOffsetDays) || 0,
+      scheduleMode: form.scheduleMode,
+      scheduleAt: form.scheduleAt || null,
+      scheduleTime: form.scheduleTime,
+      scheduleWeekday: Number(form.scheduleWeekday) || 0,
+      scheduleDay: Number(form.scheduleDay) || 1,
+      audienceTag: form.audienceTag,
     };
     try {
       if (editId) {
@@ -83,16 +139,28 @@ export default function BotFlowsPage() {
     setGenerating(false);
   };
 
-  const importPreset = async (preset: string) => {
-    setImporting(true);
+  const exportFlow = async (f: BotFlow) => {
     try {
-      const res = await botFlowApi.preset(preset);
-      toast.success('Preset imported — review it, then turn it Active');
+      const res = await botFlowApi.export(f._id);
+      const blob = new Blob([JSON.stringify(res.data.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${f.name.replace(/[^a-zA-Z0-9-_]+/g, '_')}-flow.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch { toast.error('Export failed'); }
+  };
+
+  const importFile = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await botFlowApi.import(parsed);
+      toast.success('Flow imported as Inactive \u2014 review it, then turn it Active');
       router.push(`/client/bot-flows/${res.data.data._id}`);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
-      toast.error(e.response?.data?.message || 'Failed to import preset');
-      setImporting(false);
+      toast.error(e.response?.data?.message || 'Invalid flow file');
     }
   };
 
@@ -119,8 +187,27 @@ export default function BotFlowsPage() {
       <div className="flex gap-1">
         <Button size="sm" onClick={() => router.push(`/client/bot-flows/${f._id}`)} icon={<Workflow className="w-3.5 h-3.5" />}>Flow Builder</Button>
         <button onClick={() => setStatsFlow(f)} className="p-1.5 hover:bg-indigo-50 rounded" title="Analytics — see where customers drop off"><BarChart3 className="w-4 h-4 text-indigo-500" /></button>
-        <button onClick={() => { setEditId(f._id); setForm({ name: f.name, keywords: (f.triggerKeywords || []).join(', '), matchType: f.matchType || 'exact', eventTrigger: f.eventTrigger || '' }); setShowModal(true); }}
+        <button onClick={() => {
+          setEditId(f._id);
+          setForm({
+            ...emptyForm,
+            name: f.name,
+            keywords: (f.triggerKeywords || []).join(', '),
+            matchType: f.matchType || 'exact',
+            eventTrigger: f.eventTrigger || '',
+            eventValue: f.eventValue || '',
+            dateOffsetDays: f.dateOffsetDays || 0,
+            scheduleMode: f.scheduleMode || 'once',
+            scheduleAt: f.scheduleAt ? String(f.scheduleAt).slice(0, 10) : '',
+            scheduleTime: f.scheduleTime || '10:00',
+            scheduleWeekday: f.scheduleWeekday ?? 1,
+            scheduleDay: f.scheduleDay ?? 1,
+            audienceTag: f.audienceTag || '',
+          });
+          setShowModal(true);
+        }}
           className="p-1.5 hover:bg-gray-100 rounded" title="Edit"><Edit className="w-4 h-4 text-gray-400" /></button>
+        <button onClick={() => exportFlow(f)} className="p-1.5 hover:bg-gray-100 rounded" title="Export flow as JSON"><Download className="w-4 h-4 text-gray-400" /></button>
         <button onClick={() => handleDelete(f._id)} className="p-1.5 hover:bg-red-50 rounded" title="Delete"><Trash2 className="w-4 h-4 text-red-400" /></button>
       </div>
     )},
@@ -134,9 +221,13 @@ export default function BotFlowsPage() {
           <p className="text-sm text-gray-500 mt-1">Build multi-step chatbot conversations triggered by keywords — with buttons, lists, media and templates</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" icon={<LayoutTemplate className="w-4 h-4" />} onClick={() => setShowPreset(true)}>Ready-made Templates</Button>
+          <Button variant="secondary" icon={<FileBarChart className="w-4 h-4" />} onClick={() => setShowReport(true)}>Reports</Button>
+          <Button variant="secondary" icon={<LayoutTemplate className="w-4 h-4" />} onClick={() => setShowPreset(true)}>Ready-made Marketplace</Button>
           <Button icon={<Sparkles className="w-4 h-4" />} onClick={() => setShowAiModal(true)}>Generate with AI</Button>
-          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditId(null); setForm({ name: '', keywords: '', matchType: 'exact', eventTrigger: '' }); setShowModal(true); }}>Add New Bot Flow</Button>
+          <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f); }} />
+          <Button variant="secondary" icon={<Upload className="w-4 h-4" />} onClick={() => fileRef.current?.click()}>Import Flow</Button>
+          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditId(null); setForm({ ...emptyForm }); setShowModal(true); }}>Add New Bot Flow</Button>
         </div>
       </div>
 
@@ -147,10 +238,74 @@ export default function BotFlowsPage() {
           <Input label="Title" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Welcome flow" required />
           <Input label="Start Trigger Keywords (comma separated)" value={form.keywords} onChange={e => setForm({ ...form, keywords: e.target.value })} placeholder="hello, hi, menu" />
           <Select label="Keyword Match" value={form.matchType} onChange={e => setForm({ ...form, matchType: e.target.value })}
-            options={[{ value: 'exact', label: 'Exact match' }, { value: 'contains', label: 'Message contains keyword' }]} />
-          <Select label="Auto-start on event (optional)" value={form.eventTrigger} onChange={e => setForm({ ...form, eventTrigger: e.target.value })}
-            options={[{ value: '', label: 'None (keyword only)' }, { value: 'new_lead', label: 'New lead created' }, { value: 'dnp', label: 'Call marked Did-Not-Pick / no answer' }]} />
-          <p className="text-xs text-gray-500">When a customer sends a matching message, the flow starts automatically (skipped when Chat AI is ON for that conversation). An event trigger also starts it automatically — e.g. after a call is logged as &quot;Did Not Pick&quot;.</p>
+            options={[{ value: 'exact', label: 'Exact match' }, { value: 'contains', label: 'Partial match (message contains keyword)' }, { value: 'starts_with', label: 'Starts with keyword' }, { value: 'any', label: 'All messages (no keyword needed)' }]} />
+          <Select label="Auto-start on event (optional)" value={form.eventTrigger} onChange={e => setForm({ ...form, eventTrigger: e.target.value, eventValue: '' })}
+            options={EVENT_OPTIONS} />
+
+          {form.eventTrigger === 'tag_added' && (
+            <Select label="Which tag? (blank = any tag)" value={form.eventValue} onChange={e => setForm({ ...form, eventValue: e.target.value })}
+              options={[{ value: '', label: 'Any tag' }, ...tags.map(t => ({ value: t.name, label: t.name }))]} />
+          )}
+          {form.eventTrigger === 'stage_changed' && (
+            <Select label="Which stage? (blank = any stage)" value={form.eventValue} onChange={e => setForm({ ...form, eventValue: e.target.value })}
+              options={[{ value: '', label: 'Any stage' }, ...stages.map(s => ({ value: s._id, label: s.name }))]} />
+          )}
+          {form.eventTrigger === 'form_submitted' && (
+            <Select label="Which form? (blank = any form)" value={form.eventValue} onChange={e => setForm({ ...form, eventValue: e.target.value })}
+              options={[{ value: '', label: 'Any form' }, ...forms.map(f => ({ value: f._id, label: f.title || f.name || 'Form' }))]} />
+          )}
+          {form.eventTrigger === 'link_qr' && (
+            <Select label="Which link / QR? (blank = any tracking link)" value={form.eventValue} onChange={e => setForm({ ...form, eventValue: e.target.value })}
+              options={[{ value: '', label: 'Any tracking link' }, ...trackedLinks.map(l => ({ value: l._id, label: l.title }))]} />
+          )}
+          {form.eventTrigger === 'contact_date' && (
+            <div className="grid grid-cols-3 gap-3">
+              <Select label="Date field" value={form.eventValue || 'birthday'} onChange={e => setForm({ ...form, eventValue: e.target.value })}
+                options={[{ value: 'birthday', label: 'Birthday' }, { value: 'anniversary', label: 'Anniversary' }]} />
+              <Input label="Days before" type="number" value={String(form.dateOffsetDays)} onChange={e => setForm({ ...form, dateOffsetDays: Number(e.target.value) })} />
+              <Input label="Send at (IST)" type="time" value={form.scheduleTime} onChange={e => setForm({ ...form, scheduleTime: e.target.value })} />
+            </div>
+          )}
+          {form.eventTrigger === 'scheduled' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Select label="Repeat" value={form.scheduleMode} onChange={e => setForm({ ...form, scheduleMode: e.target.value })}
+                  options={[{ value: 'once', label: 'Once (on a date)' }, { value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }]} />
+                <Input label="Time (IST)" type="time" value={form.scheduleTime} onChange={e => setForm({ ...form, scheduleTime: e.target.value })} />
+              </div>
+              {form.scheduleMode === 'once' && (
+                <Input label="Date" type="date" value={form.scheduleAt} onChange={e => setForm({ ...form, scheduleAt: e.target.value })} />
+              )}
+              {form.scheduleMode === 'weekly' && (
+                <Select label="Day of week" value={String(form.scheduleWeekday)} onChange={e => setForm({ ...form, scheduleWeekday: Number(e.target.value) })}
+                  options={['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => ({ value: String(i), label: d }))} />
+              )}
+              {form.scheduleMode === 'monthly' && (
+                <Input label="Day of month (1-28)" type="number" value={String(form.scheduleDay)} onChange={e => setForm({ ...form, scheduleDay: Number(e.target.value) })} />
+              )}
+              <Select label="Send to" value={form.audienceTag} onChange={e => setForm({ ...form, audienceTag: e.target.value })}
+                options={[{ value: '', label: 'All active contacts' }, ...tags.map(t => ({ value: t.name, label: `Only contacts tagged "${t.name}"` }))]} />
+              <p className="text-xs text-amber-600">Scheduled and date-based flows reach customers outside the 24-hour window only through an approved template card.</p>
+            </div>
+          )}
+          {form.eventTrigger === 'webhook' && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+              <p className="text-xs font-medium text-blue-700 mb-1">Webhook URL {editId ? '' : '(available after you save the flow)'}</p>
+              {editId ? (
+                <>
+                  <div className="flex items-center gap-2">
+                    <input readOnly value={webhookUrl(editId)} className="flex-1 px-3 py-2 border rounded-lg text-xs bg-white text-gray-700 font-mono" />
+                    <button type="button" onClick={() => { navigator.clipboard.writeText(webhookUrl(editId)); toast.success('Copied!'); }}
+                      className="px-3 py-2 rounded-lg bg-blue-100 text-blue-600 hover:bg-blue-200"><Copy className="w-4 h-4" /></button>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-2 font-mono break-all">POST body: {'{ "phone": "919876543210", "data": { "name": "Ramesh" } }'}</p>
+                </>
+              ) : (
+                <p className="text-xs text-gray-600">Save the flow, open it again and the URL to call from Zapier / Make / your own app will appear here.</p>
+              )}
+            </div>
+          )}
+          <p className="text-xs text-gray-500">When a customer sends a matching message, the flow starts automatically (skipped when Chat AI is ON for that conversation). An event trigger also starts it automatically — e.g. after a call is logged as &quot;Did Not Pick&quot;. Choose <strong>All messages (no keyword needed)</strong> to start on any incoming message, <strong>New lead created</strong> for every new contact, or <strong>External webhook</strong> to start it from another app.</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
             <Button onClick={handleSave}>{editId ? 'Save' : 'Create & Open Builder'}</Button>
@@ -158,29 +313,11 @@ export default function BotFlowsPage() {
         </div>
       </Modal>
 
-      <Modal isOpen={showPreset} onClose={() => !importing && setShowPreset(false)} title="Ready-made Flow Templates" size="lg">
-        <div className="space-y-3">
-          <p className="text-sm text-gray-600">Import a fully-built flow and edit it in the builder. Imported as <b>Inactive</b> — review the messages, then turn it Active.</p>
-          <div className="border border-gray-200 rounded-lg p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-semibold text-gray-900">Lead Nurturing</h3>
-                <p className="text-sm text-gray-500 mt-1">Greets a new lead, asks what they need, and sends day-wise bump-up reminders (Day 1 / 2 / 3) if they don&apos;t reply — then tags cold leads. Auto-starts on new lead.</p>
-              </div>
-              <Button size="sm" disabled={importing} onClick={() => importPreset('lead_nurturing')}>Import</Button>
-            </div>
-          </div>
-          <div className="border border-gray-200 rounded-lg p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-semibold text-gray-900">DNP Recovery</h3>
-                <p className="text-sm text-gray-500 mt-1">Auto-starts when a call is logged as &quot;Did Not Pick&quot; / no answer. Sends a missed-call message, asks for a good time, and follows up over the next days before tagging the lead as lost.</p>
-              </div>
-              <Button size="sm" disabled={importing} onClick={() => importPreset('dnp_recovery')}>Import</Button>
-            </div>
-          </div>
-        </div>
-      </Modal>
+      <BotFlowReport isOpen={showReport} onClose={() => setShowReport(false)}
+        flows={flows.map((f) => ({ _id: f._id, name: f.name }))} />
+
+      <FlowMarketplace isOpen={showPreset} onClose={() => setShowPreset(false)}
+        onInstalled={(id) => router.push(`/client/bot-flows/${id}`)} />
 
       <Modal isOpen={showAiModal} onClose={() => !generating && setShowAiModal(false)} title="Generate Bot Flow with AI" size="lg">
         <div className="space-y-4">
@@ -192,7 +329,7 @@ export default function BotFlowsPage() {
               value={aiForm.business}
               onChange={e => setAiForm({ ...aiForm, business: e.target.value })}
               rows={5}
-              placeholder="e.g. KKHS Media — we sell a WhatsApp SaaS panel for Rs.6999. Demo at wabapanel.com. Support hours 10am-7pm. Features: AI chatbot, broadcasts, CRM..."
+              placeholder={`e.g. Your business — what you sell or which services you offer, your working hours and city. Website: ${siteHost}. Add anything customers usually ask about...`}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
             />
           </div>
