@@ -6,7 +6,7 @@ import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
-import { contactApi, tagApi, dataFieldApi, badgeApi } from '@/lib/api';
+import { contactApi, tagApi, dataFieldApi, badgeApi, segmentApi } from '@/lib/api';
 import api from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import type { Contact, Tag } from '@/types';
@@ -69,6 +69,10 @@ export default function ContactsPage() {
   const [form, setForm] = useState({ name: '', phone: '', email: '', birthday: '', anniversary: '', tags: [] as string[], badges: [] as string[], customFields: {} as Record<string, string> });
   const importFileRef = React.useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [segments, setSegments] = useState<{ _id: string; name: string }[]>([]);
+  const [importTags, setImportTags] = useState<string[]>([]);
+  const [importSegments, setImportSegments] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -99,6 +103,7 @@ export default function ContactsPage() {
     tagApi.list().then(r => setTags(r.data.data || [])).catch(() => {});
     badgeApi.list().then(r => setBadges(r.data.data || [])).catch(() => {});
     dataFieldApi.list().then(r => setDataFields((r.data.data || []).filter((f: DataField) => f.isActive))).catch(() => {});
+    segmentApi.list().then(r => setSegments(r.data.data || [])).catch(() => {});
   }, []);
 
   const getDefaultCustomFields = (): Record<string, string> => {
@@ -194,8 +199,11 @@ export default function ContactsPage() {
     try {
       const formData = new FormData();
       formData.append('file', file);
+      importTags.forEach(t => formData.append('tags', t));
+      importSegments.forEach(s => formData.append('segments', s));
       const res = await contactApi.import(formData);
       toast.success(res.data.message || 'Contacts imported');
+      setShowImport(false);
       fetchContacts();
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -312,6 +320,22 @@ export default function ContactsPage() {
             </label>
           </div>
         );
+      case 'boolean':
+        return (
+          <div key={field._id}>
+            <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+            <select
+              value={value}
+              onChange={(e) => updateCustomField(field.name, e.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              required={isRequired}
+            >
+              <option value="">Select</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </div>
+        );
       case 'date':
         return <Input key={field._id} label={label} type="date" value={value} onChange={(e) => updateCustomField(field.name, e.target.value)} required={isRequired} />;
       case 'number':
@@ -348,7 +372,7 @@ export default function ContactsPage() {
           <Button variant="outline" icon={<Download className="w-4 h-4" />} onClick={handleExport}>Export</Button>
           <Button variant="outline" icon={<FileDown className="w-4 h-4" />} onClick={handleDownloadTemplate}>Template</Button>
           <input ref={importFileRef} type="file" accept=".csv" className="hidden" onChange={handleImport} />
-          <Button variant="outline" icon={<Upload className="w-4 h-4" />} onClick={() => importFileRef.current?.click()} loading={importing}>Import</Button>
+          <Button variant="outline" icon={<Upload className="w-4 h-4" />} onClick={() => setShowImport(true)} loading={importing}>Import</Button>
           <Button icon={<Plus className="w-4 h-4" />} onClick={openAdd}>Add Contact</Button>
         </div>
       </div>
@@ -472,6 +496,48 @@ export default function ContactsPage() {
           </div>
         </div>
       )}
+
+      <Modal isOpen={showImport} onClose={() => setShowImport(false)} title="Import Contacts">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-500">CSV ki tags/segments columns ke saath-saath, yahan chuni gayi tag aur segment sabhi imported contacts par lag jayengi.</p>
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-2">Tags</p>
+            <div className="flex gap-2 flex-wrap">
+              {tags.length === 0 && <span className="text-xs text-gray-400">No tags yet</span>}
+              {tags.map((tag) => (
+                <button
+                  key={tag._id}
+                  type="button"
+                  onClick={() => setImportTags(prev => prev.includes(tag._id) ? prev.filter(t => t !== tag._id) : [...prev, tag._id])}
+                  className={`px-3 py-1 rounded-full text-xs border ${importTags.includes(tag._id) ? 'bg-emerald-100 border-emerald-300 text-emerald-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+                >
+                  {tag.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-2">Segments / Groups</p>
+            <div className="flex gap-2 flex-wrap">
+              {segments.length === 0 && <span className="text-xs text-gray-400">No segments yet</span>}
+              {segments.map((sg) => (
+                <button
+                  key={sg._id}
+                  type="button"
+                  onClick={() => setImportSegments(prev => prev.includes(sg._id) ? prev.filter(s => s !== sg._id) : [...prev, sg._id])}
+                  className={`px-3 py-1 rounded-full text-xs border ${importSegments.includes(sg._id) ? 'bg-emerald-100 border-emerald-300 text-emerald-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+                >
+                  {sg.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setShowImport(false)}>Cancel</Button>
+            <Button icon={<Upload className="w-4 h-4" />} loading={importing} onClick={() => importFileRef.current?.click()}>Choose CSV &amp; Import</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editContact ? 'Edit Contact' : 'Add Contact'}>
         <div className="space-y-4">
