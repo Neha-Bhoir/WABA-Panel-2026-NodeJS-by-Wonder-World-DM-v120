@@ -1,4 +1,4 @@
-const CACHE = 'wabapanel-v4';
+const CACHE = 'wabapanel-v5';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -51,11 +51,11 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch (err) { data = { body: (e.data && e.data.text()) || '' }; }
-  const title = data.title || 'WABA Panel';
+  const title = data.title || data.brand || 'Notification';
   e.waitUntil(self.registration.showNotification(title, {
     body: data.body || '',
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
+    icon: data.icon || '/favicon.ico',
+    badge: data.icon || '/favicon.ico',
     tag: data.tag || 'wabapanel',
     renotify: true,
     data: { url: data.url || '/client/chat' },
