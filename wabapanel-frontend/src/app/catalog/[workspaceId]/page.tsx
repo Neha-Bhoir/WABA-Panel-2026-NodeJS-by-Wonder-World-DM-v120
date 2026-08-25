@@ -8,6 +8,8 @@ interface PublicProduct {
   name: string;
   description?: string;
   price?: number;
+  taxRate?: number;
+  taxName?: string;
   currency?: string;
   category?: string;
   images?: string[];
@@ -20,6 +22,7 @@ interface PublicCatalog {
   products: PublicProduct[];
   gateways?: string[];
   currency?: string;
+  tax?: { rate: number; name: string; parts?: { name: string; rate: number }[]; gstin?: string };
 }
 
 const money = (p?: number, cur?: string) => {
@@ -83,7 +86,12 @@ export default function PublicCatalogPage() {
   };
   const cartItems = products.filter(p => cart[p._id] > 0);
   const cartCount = cartItems.reduce((n, p) => n + cart[p._id], 0);
-  const cartTotal = cartItems.reduce((sum, p) => sum + (p.price || 0) * cart[p._id], 0);
+  const cartSubtotal = cartItems.reduce((sum, p) => sum + (p.price || 0) * cart[p._id], 0);
+  // A product without its own tax falls back to the seller's GST setting.
+  const shopTax = data?.tax;
+  const rateFor = (p: PublicProduct) => (p.taxRate || 0) > 0 ? (p.taxRate || 0) : (shopTax?.rate || 0);
+  const cartTax = Math.round(cartItems.reduce((sum, p) => sum + (p.price || 0) * cart[p._id] * rateFor(p), 0)) / 100;
+  const cartTotal = cartSubtotal + cartTax;
   const cur = data?.currency || 'INR';
 
   const placeOrder = async () => {
@@ -224,6 +232,25 @@ export default function PublicCatalogPage() {
                     <span>{money((p.price || 0) * cart[p._id], p.currency)}</span>
                   </div>
                 ))}
+                {cartTax > 0 && (
+                  <>
+                    <div className="flex justify-between text-gray-600 pt-1 border-t border-gray-200 mt-1">
+                      <span>Subtotal</span><span>{money(cartSubtotal, cur)}</span>
+                    </div>
+                    {(shopTax?.parts || []).length > 0 && (shopTax?.rate || 0) > 0 ? (
+                      (shopTax?.parts || []).map(part => (
+                        <div key={part.name} className="flex justify-between text-gray-600">
+                          <span>{part.name} ({part.rate}%)</span>
+                          <span>{money(Math.round(cartTax * (part.rate / (shopTax?.rate || 1)) * 100) / 100, cur)}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="flex justify-between text-gray-600">
+                        <span>{cartItems.find(p => p.taxRate)?.taxName || shopTax?.name || 'Tax'}</span><span>{money(cartTax, cur)}</span>
+                      </div>
+                    )}
+                  </>
+                )}
                 <div className="flex justify-between font-semibold text-gray-900 pt-1 border-t border-gray-200 mt-1">
                   <span>Total</span><span>{money(cartTotal, cur)}</span>
                 </div>
