@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 
 interface Media { id: string; caption?: string; media_type?: string; media_url?: string; thumbnail_url?: string; permalink?: string; }
 interface Btn { title: string; url: string; }
-interface ConnectConfig { connected?: boolean; appId?: string; configId?: string; oneClick?: boolean; manual?: boolean; igAccountId?: string; }
+interface ConnectConfig { connected?: boolean; appId?: string; configId?: string; oneClick?: boolean; manual?: boolean; igAccountId?: string; profile?: { id?: string; username?: string; name?: string; picture?: string } | null; }
 interface LogRow { _id: string; username?: string; igUserId?: string; commentText?: string; stage: string; trigger?: string; error?: string; createdAt?: string; }
 interface Check { key: string; label: string; ok: boolean; detail?: string }
 interface Tag { _id: string; name: string }
@@ -258,7 +258,21 @@ export default function InstagramAutoDmPage() {
               <div className="font-medium">Status</div>
               <Badge variant={connected ? 'success' : 'default'}>{connected ? 'Connected' : 'Not connected'}</Badge>
             </div>
-            {connected && <p className="text-xs text-gray-500 mt-1">IG account: {config?.igAccountId}</p>}
+            {connected && (
+              <div className="flex items-center gap-2 mt-1">
+                {config?.profile?.picture && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={config.profile.picture} alt="" className="w-8 h-8 rounded-full" />
+                )}
+                <div>
+                  <p className="text-sm font-medium text-gray-800">
+                    {config?.profile?.username ? `@${config.profile.username}` : 'Instagram account'}
+                    {config?.profile?.name ? ` — ${config.profile.name}` : ''}
+                  </p>
+                  <p className="text-xs text-gray-500">IG account ID: {config?.igAccountId}</p>
+                </div>
+              </div>
+            )}
             {connected && <Button variant="outline" size="sm" className="mt-3" onClick={disconnect}>Disconnect</Button>}
           </div>
 
