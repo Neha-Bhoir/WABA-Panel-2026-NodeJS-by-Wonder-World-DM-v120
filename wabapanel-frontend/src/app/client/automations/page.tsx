@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import Link from 'next/link';
 import { MessageSquareText, Hand, Clock, Bot, Star, Zap, UserCheck, Snowflake, X, Plus, Trash2, RefreshCw, Cake, PhoneMissed, Repeat, ShoppingCart, BellRing, Shuffle, ShieldOff, Upload } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -10,7 +11,56 @@ import Select from '@/components/ui/Select';
 import { automationApi, teamApi, templateApi, uploadApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 
-interface AutoAssignRule { keyword: string; matchType: string; agent?: { _id: string; name: string } | string | null; tag: string; }
+interface AutoAssignRule { keyword: string; matchType: string; agent?: { _id: string; name: string } | string | null; tag: string; assignAi?: boolean; }
+
+const MEDIA_ACCEPT: Record<string, string> = {
+  image: 'image/*',
+  video: 'video/*',
+  audio: 'audio/*',
+  document: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv',
+};
+
+// Optional photo / video / audio / document sent along with an automation reply.
+function MediaField({ url, mediaType, onChange }: { url?: string; mediaType?: string; onChange: (url: string, type: string) => void }) {
+  const [up, setUp] = useState(false);
+  const type = mediaType || 'image';
+  const ref = React.useRef<HTMLInputElement>(null);
+  const handle = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUp(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('folder', 'automation');
+      const res = await uploadApi.uploadFile(fd);
+      onChange(res.data.data.url, type);
+      toast.success('Media uploaded');
+    } catch { toast.error('Upload failed'); }
+    setUp(false);
+    if (ref.current) ref.current.value = '';
+  };
+  return (
+    <div className="border-t border-gray-100 pt-3">
+      <label className="block text-sm font-medium text-gray-700 mb-1">Media (optional) — photo, video, audio or document</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={type} onChange={e => onChange(url || '', e.target.value)}
+          options={[{ value: 'image', label: 'Photo' }, { value: 'video', label: 'Video' }, { value: 'audio', label: 'Audio' }, { value: 'document', label: 'Document' }]} />
+        <input ref={ref} type="file" className="hidden" accept={MEDIA_ACCEPT[type] || '*/*'} onChange={handle} />
+        <Button variant="outline" icon={<Upload className="w-4 h-4" />} loading={up} onClick={() => ref.current?.click()}>Upload {type}</Button>
+        {url && (
+          <>
+            {type === 'image'
+              ? <img src={url} alt="" className="w-14 h-14 object-contain border border-gray-200 rounded-lg" />
+              : <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline max-w-[180px] truncate">{url.split('/').pop()}</a>}
+            <button className="text-xs text-red-500" onClick={() => onChange('', type)}>Remove</button>
+          </>
+        )}
+      </div>
+      <p className="text-xs text-gray-400 mt-1">Sent right after the message. Leave empty for a text-only reply.</p>
+    </div>
+  );
+}
 function StickerField({ value, onChange }: { value?: string; onChange: (url: string) => void }) {
   const [up, setUp] = useState(false);
   const ref = React.useRef<HTMLInputElement>(null);
@@ -48,15 +98,15 @@ function StickerField({ value, onChange }: { value?: string; onChange: (url: str
 }
 
 interface Settings {
-  welcome: { enabled: boolean; message: string; stickerUrl?: string };
-  outOfOffice: { enabled: boolean; message: string; stickerUrl?: string; startTime: string; endTime: string; days: number[] };
-  feedback: { enabled: boolean; message: string; stickerUrl?: string };
+  welcome: { enabled: boolean; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string };
+  outOfOffice: { enabled: boolean; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string; startTime: string; endTime: string; days: number[] };
+  feedback: { enabled: boolean; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string };
   autoAssignRules: AutoAssignRule[];
   icebreakers: string[];
-  wishes: { birthdayEnabled: boolean; birthdayMessage: string; birthdayStickerUrl?: string; anniversaryEnabled: boolean; anniversaryMessage: string; anniversaryStickerUrl?: string };
-  missedCall: { enabled: boolean; message: string; stickerUrl?: string };
-  winback: { enabled: boolean; days: number; amount: number; unit: 'minutes' | 'hours' | 'days'; templateName: string; templateLanguage: string; presetName: string; customMessage: string; sendHour: number; steps: { delayValue: number; delayUnit: 'minutes' | 'hours' | 'days'; message: string }[]; aiEnabled: boolean; aiPrompt: string; aiMaxFollowups: number; aiGapValue: number; aiGapUnit: 'minutes' | 'hours' | 'days'; sendWindowMode: '24x7' | 'window'; sendStart: string; sendEnd: string };
-  cartRecovery: { enabled: boolean; hours: number; message: string; stickerUrl?: string };
+  wishes: { birthdayEnabled: boolean; birthdayMessage: string; birthdayStickerUrl?: string; birthdayMediaUrl?: string; birthdayMediaType?: string; anniversaryEnabled: boolean; anniversaryMessage: string; anniversaryStickerUrl?: string; anniversaryMediaUrl?: string; anniversaryMediaType?: string };
+  missedCall: { enabled: boolean; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string };
+  winback: { enabled: boolean; days: number; amount: number; unit: 'minutes' | 'hours' | 'days'; templateName: string; templateLanguage: string; presetName: string; customMessage: string; sendHour: number; mediaUrl?: string; mediaType?: string; steps: { delayValue: number; delayUnit: 'minutes' | 'hours' | 'days'; message: string; mediaUrl?: string; mediaType?: string }[]; aiEnabled: boolean; aiPrompt: string; aiMaxFollowups: number; aiGapValue: number; aiGapUnit: 'minutes' | 'hours' | 'days'; sendWindowMode: '24x7' | 'window' | 'fixed'; sendStart: string; sendEnd: string; sendFixedTimes: string[] };
+  cartRecovery: { enabled: boolean; hours: number; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string };
   roundRobin: { enabled: boolean; excludeAgents: string[] };
   dailySummary: { enabled: boolean; hour: number; phone: string };
   ownerAlerts: { enabled: boolean; phone: string; bigOrderAmount: number; unansweredMins: number; salesTarget: number } & Record<string, boolean | number | string>;
@@ -67,15 +117,15 @@ interface Agent { _id: string; name: string; email?: string; }
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const defaultSettings: Settings = {
-  welcome: { enabled: false, message: '', stickerUrl: '' },
-  outOfOffice: { enabled: false, message: '', stickerUrl: '', startTime: '09:00', endTime: '18:00', days: [1, 2, 3, 4, 5, 6] },
-  feedback: { enabled: false, message: '', stickerUrl: '' },
+  welcome: { enabled: false, message: '', stickerUrl: '', mediaUrl: '', mediaType: 'image' },
+  outOfOffice: { enabled: false, message: '', stickerUrl: '', mediaUrl: '', mediaType: 'image', startTime: '09:00', endTime: '18:00', days: [1, 2, 3, 4, 5, 6] },
+  feedback: { enabled: false, message: '', stickerUrl: '', mediaUrl: '', mediaType: 'image' },
   autoAssignRules: [],
   icebreakers: [],
-  wishes: { birthdayEnabled: false, birthdayMessage: '', birthdayStickerUrl: '', anniversaryEnabled: false, anniversaryMessage: '', anniversaryStickerUrl: '' },
-  missedCall: { enabled: false, message: '', stickerUrl: '' },
-  winback: { enabled: false, days: 15, amount: 15, unit: 'days', templateName: '', templateLanguage: 'en', presetName: '', customMessage: '', sendHour: 11, steps: [], aiEnabled: false, aiPrompt: '', aiMaxFollowups: 3, aiGapValue: 1, aiGapUnit: 'days', sendWindowMode: '24x7', sendStart: '09:00', sendEnd: '18:00' },
-  cartRecovery: { enabled: false, hours: 2, message: '', stickerUrl: '' },
+  wishes: { birthdayEnabled: false, birthdayMessage: '', birthdayStickerUrl: '', birthdayMediaUrl: '', birthdayMediaType: 'image', anniversaryEnabled: false, anniversaryMessage: '', anniversaryStickerUrl: '', anniversaryMediaUrl: '', anniversaryMediaType: 'image' },
+  missedCall: { enabled: false, message: '', stickerUrl: '', mediaUrl: '', mediaType: 'image' },
+  winback: { enabled: false, days: 15, amount: 15, unit: 'days', templateName: '', templateLanguage: 'en', presetName: '', customMessage: '', sendHour: 11, mediaUrl: '', mediaType: 'image', steps: [], aiEnabled: false, aiPrompt: '', aiMaxFollowups: 3, aiGapValue: 1, aiGapUnit: 'days', sendWindowMode: '24x7', sendStart: '09:00', sendEnd: '18:00', sendFixedTimes: [] },
+  cartRecovery: { enabled: false, hours: 2, message: '', stickerUrl: '', mediaUrl: '', mediaType: 'image' },
   roundRobin: { enabled: false, excludeAgents: [] },
   dailySummary: { enabled: false, hour: 9, phone: '' },
   optOut: { enabled: true, sendConfirmation: true, stopKeywords: [], startKeywords: [], stopReply: '', startReply: '', appendToBroadcasts: true, broadcastFooter: '' },
@@ -150,6 +200,7 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 }
 
 export default function AutomationsHub() {
+  useCurrency();
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [modal, setModal] = useState<string | null>(null);
@@ -166,7 +217,9 @@ export default function AutomationsHub() {
       if (d) {
         const wb = { ...defaultSettings.winback, ...d.winback };
         // Migrate a legacy single custom message into the first step so it stays visible/editable.
-        if ((!wb.steps || wb.steps.length === 0) && wb.customMessage) {
+        // Only for configs saved before steps existed — an empty saved steps[] means the user
+        // deleted every step, so nothing must be re-created.
+        if (d.winback?.steps === undefined && wb.customMessage) {
           wb.steps = [{ delayValue: wb.amount || 1, delayUnit: wb.unit || 'hours', message: wb.customMessage }];
         }
         setSettings({ ...defaultSettings, ...d, welcome: { ...defaultSettings.welcome, ...d.welcome }, outOfOffice: { ...defaultSettings.outOfOffice, ...d.outOfOffice }, feedback: { ...defaultSettings.feedback, ...d.feedback }, wishes: { ...defaultSettings.wishes, ...d.wishes }, missedCall: { ...defaultSettings.missedCall, ...d.missedCall }, winback: wb, cartRecovery: { ...defaultSettings.cartRecovery, ...d.cartRecovery }, roundRobin: { ...defaultSettings.roundRobin, ...d.roundRobin }, dailySummary: { ...defaultSettings.dailySummary, ...d.dailySummary }, ownerAlerts: { ...defaultSettings.ownerAlerts, ...d.ownerAlerts }, optOut: { ...defaultSettings.optOut, ...d.optOut } });
@@ -179,7 +232,7 @@ export default function AutomationsHub() {
   }, []);
   useEffect(() => {
     automationApi.feedbackReport().then(r => setFbReport(r.data.data)).catch(() => {});
-    templateApi.list({ limit: 100 }).then(r => setWbTemplates(((r.data.data || []) as { name: string; language: string; status?: string }[]).filter(t => (t.status || '').toLowerCase() === 'approved').map(t => ({ name: t.name, language: t.language })))).catch(() => {});
+    templateApi.list({ limit: 500 }).then(r => setWbTemplates(((r.data.data || []) as { name: string; language: string; status?: string }[]).filter(t => (t.status || '').toLowerCase() === 'approved').map(t => ({ name: t.name, language: t.language })))).catch(() => {});
     load(); }, [load]);
 
   const save = async (partial: Partial<Settings>, closeModal = true) => {
@@ -188,7 +241,9 @@ export default function AutomationsHub() {
       const payload = { ...partial } as Record<string, unknown>;
       if (payload.autoAssignRules) {
         payload.autoAssignRules = (payload.autoAssignRules as AutoAssignRule[]).map(r => ({
-          ...r, agent: typeof r.agent === 'object' && r.agent ? r.agent._id : r.agent || null,
+          ...r,
+          assignAi: !!r.assignAi,
+          agent: r.assignAi ? null : (typeof r.agent === 'object' && r.agent ? r.agent._id : r.agent || null),
         }));
       }
       const res = await automationApi.updateSettings(payload);
@@ -232,7 +287,7 @@ export default function AutomationsHub() {
     { key: 'quickreply', icon: <Zap className="w-8 h-8 text-emerald-500" />, title: 'Quick Reply', href: '/client/quick-replies',
       desc: 'Craft pre-written responses for common inquiries so your team can reply quickly, consistently and professionally.' },
     { key: 'autoassign', icon: <UserCheck className="w-8 h-8 text-rose-500" />, title: 'Auto Assign', badge: settings.autoAssignRules.length > 0,
-      desc: 'Set keyword rules to automatically label and route incoming chats to specific agents based on message content.' },
+      desc: 'Set keyword rules to automatically label and route incoming chats to a specific agent or to the AI Agent, based on message content.' },
     { key: 'icebreaker', icon: <Snowflake className="w-8 h-8 text-sky-500" />, title: 'Icebreaker', badge: settings.icebreakers.filter(Boolean).length > 0,
       desc: 'Pre-written selectable prompts that appear when a customer starts a conversation, helping them begin easily.' },
     { key: 'wishes', icon: <Cake className="w-8 h-8 text-pink-500" />, title: 'Birthday & Anniversary Wishes', badge: settings.wishes.birthdayEnabled || settings.wishes.anniversaryEnabled,
@@ -294,6 +349,7 @@ export default function AutomationsHub() {
             placeholder="Hello! Welcome to our business. How can we help you today?" />
           <p className="text-xs text-gray-400">Sent automatically when a new customer messages you for the first time.</p>
           <StickerField value={settings.welcome.stickerUrl} onChange={url => setSettings(s => ({ ...s, welcome: { ...s.welcome, stickerUrl: url } }))} />
+          <MediaField url={settings.welcome.mediaUrl} mediaType={settings.welcome.mediaType} onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, welcome: { ...s.welcome, mediaUrl, mediaType } }))} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
             <Button loading={saving} onClick={() => save({ welcome: settings.welcome })}>Save</Button>
@@ -389,6 +445,7 @@ export default function AutomationsHub() {
             placeholder="We are currently away. We will reply during working hours (Mon-Sat, 9am-6pm)." />
           <p className="text-xs text-gray-400">Sent when a customer messages you outside working hours (IST). Max once per 6 hours per chat.</p>
           <StickerField value={settings.outOfOffice.stickerUrl} onChange={url => setSettings(s => ({ ...s, outOfOffice: { ...s.outOfOffice, stickerUrl: url } }))} />
+          <MediaField url={settings.outOfOffice.mediaUrl} mediaType={settings.outOfOffice.mediaType} onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, outOfOffice: { ...s.outOfOffice, mediaUrl, mediaType } }))} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
             <Button loading={saving} onClick={() => save({ outOfOffice: settings.outOfOffice })}>Save</Button>
@@ -425,6 +482,7 @@ export default function AutomationsHub() {
             placeholder="How was your experience? Please rate us 1-5. Your feedback helps us improve!" />
           <p className="text-xs text-gray-400">As soon as a chat is resolved, this message plus a ⭐1-5 rating list is sent to the customer; when they tap a rating it appears in the report here.</p>
           <StickerField value={settings.feedback.stickerUrl} onChange={url => setSettings(s => ({ ...s, feedback: { ...s.feedback, stickerUrl: url } }))} />
+          <MediaField url={settings.feedback.mediaUrl} mediaType={settings.feedback.mediaType} onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, feedback: { ...s.feedback, mediaUrl, mediaType } }))} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
             <Button loading={saving} onClick={() => save({ feedback: settings.feedback })}>Save</Button>
@@ -456,6 +514,7 @@ export default function AutomationsHub() {
             onChange={e => setSettings(s => ({ ...s, wishes: { ...s.wishes, birthdayMessage: e.target.value } }))}
             placeholder="Happy Birthday {first_name}! 🎂🎉 Have a wonderful day." />
           <StickerField value={settings.wishes.birthdayStickerUrl} onChange={url => setSettings(s => ({ ...s, wishes: { ...s.wishes, birthdayStickerUrl: url } }))} />
+          <MediaField url={settings.wishes.birthdayMediaUrl} mediaType={settings.wishes.birthdayMediaType} onChange={(birthdayMediaUrl, birthdayMediaType) => setSettings(s => ({ ...s, wishes: { ...s.wishes, birthdayMediaUrl, birthdayMediaType } }))} />
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-gray-700">Anniversary wishes</span>
             <Toggle on={settings.wishes.anniversaryEnabled} onChange={v => setSettings(s => ({ ...s, wishes: { ...s.wishes, anniversaryEnabled: v } }))} />
@@ -464,6 +523,7 @@ export default function AutomationsHub() {
             onChange={e => setSettings(s => ({ ...s, wishes: { ...s.wishes, anniversaryMessage: e.target.value } }))}
             placeholder="Happy Anniversary {first_name}! 💐" />
           <StickerField value={settings.wishes.anniversaryStickerUrl} onChange={url => setSettings(s => ({ ...s, wishes: { ...s.wishes, anniversaryStickerUrl: url } }))} />
+          <MediaField url={settings.wishes.anniversaryMediaUrl} mediaType={settings.wishes.anniversaryMediaType} onChange={(anniversaryMediaUrl, anniversaryMediaType) => setSettings(s => ({ ...s, wishes: { ...s.wishes, anniversaryMediaUrl, anniversaryMediaType } }))} />
           <p className="text-xs text-gray-400">Set birthday/anniversary dates in Contacts — an automatic wish is sent after 9 AM on that day. Variables: {'{first_name}'} {'{full_name}'}</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
@@ -486,6 +546,7 @@ export default function AutomationsHub() {
             placeholder="Hi {first_name}, your order {order_number} is still pending! Total: {total}. Reply to complete your order. 🛒" />
           <p className="text-xs text-gray-400">Sent once per order when it stays pending &amp; unpaid. Variables: {'{first_name}'} {'{order_number}'} {'{items}'} {'{total}'}</p>
           <StickerField value={settings.cartRecovery.stickerUrl} onChange={url => setSettings(s => ({ ...s, cartRecovery: { ...s.cartRecovery, stickerUrl: url } }))} />
+          <MediaField url={settings.cartRecovery.mediaUrl} mediaType={settings.cartRecovery.mediaType} onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, cartRecovery: { ...s.cartRecovery, mediaUrl, mediaType } }))} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
             <Button loading={saving} onClick={() => save({ cartRecovery: settings.cartRecovery })}>Save</Button>
@@ -525,15 +586,15 @@ export default function AutomationsHub() {
               options={Array.from({ length: 16 }, (_, i) => i + 6).map(h => ({ value: String(h), label: `${h > 12 ? h - 12 : h}:00 ${h >= 12 ? 'PM' : 'AM'}` }))} />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Input label="Big order alert (min ₹, 0 = sab)" type="number" value={String(settings.ownerAlerts.bigOrderAmount ?? 0)}
+            <Input label={`Big order alert (min ${sym()}, 0 = sab)`} type="number" value={String(settings.ownerAlerts.bigOrderAmount ?? 0)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, bigOrderAmount: Number(e.target.value) || 0 } }))} />
             <Input label="Unanswered chat (minutes)" type="number" value={String(settings.ownerAlerts.unansweredMins ?? 15)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, unansweredMins: Number(e.target.value) || 15 } }))} />
             <Input label="No-reply follow-up (hours)" type="number" value={String(settings.ownerAlerts.noReplyHours ?? 24)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, noReplyHours: Number(e.target.value) || 24 } }))} />
-            <Input label="Monthly sales target (₹, 0 = off)" type="number" value={String(settings.ownerAlerts.salesTarget ?? 0)}
+            <Input label={`Monthly sales target (${sym()}, 0 = off)`} type="number" value={String(settings.ownerAlerts.salesTarget ?? 0)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, salesTarget: Number(e.target.value) || 0 } }))} />
-            <Input label="High-value customer (min ₹)" type="number" value={String(settings.ownerAlerts.highValueAmount ?? 0)}
+            <Input label={`High-value customer (min ${sym()})`} type="number" value={String(settings.ownerAlerts.highValueAmount ?? 0)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, highValueAmount: Number(e.target.value) || 0 } }))} />
             <Input label="Agent idle alert (minutes)" type="number" value={String(settings.ownerAlerts.agentIdleMins ?? 30)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, agentIdleMins: Number(e.target.value) || 30 } }))} />
@@ -541,7 +602,7 @@ export default function AutomationsHub() {
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, agentOfflineHours: Number(e.target.value) || 4 } }))} />
             <Input label="SLA breach (hours)" type="number" value={String(settings.ownerAlerts.slaHours ?? 24)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, slaHours: Number(e.target.value) || 24 } }))} />
-            <Input label="Revenue milestone (₹/day)" type="number" value={String(settings.ownerAlerts.revenueMilestone ?? 0)}
+            <Input label={`Revenue milestone (${sym()}/day)`} type="number" value={String(settings.ownerAlerts.revenueMilestone ?? 0)}
               onChange={e => setSettings(s => ({ ...s, ownerAlerts: { ...s.ownerAlerts, revenueMilestone: Number(e.target.value) || 0 } }))} />
           </div>
           <Input label="Alert keywords (comma-separated)" value={String(settings.ownerAlerts.alertKeywords ?? '')}
@@ -576,8 +637,25 @@ export default function AutomationsHub() {
 
           {/* Timing */}
           <Select label="When to send follow-ups" value={settings.winback.sendWindowMode}
-            onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, sendWindowMode: e.target.value as '24x7' | 'window' } }))}
-            options={[{ value: '24x7', label: 'Any time (24×7)' }, { value: 'window', label: 'Only during official hours' }]} />
+            onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, sendWindowMode: e.target.value as '24x7' | 'window' | 'fixed', sendFixedTimes: e.target.value === 'fixed' && !(s.winback.sendFixedTimes || []).length ? ['11:00'] : s.winback.sendFixedTimes } }))}
+            options={[{ value: '24x7', label: 'Any time (24×7)' }, { value: 'window', label: 'Only during official hours' }, { value: 'fixed', label: 'At a fixed time every day' }]} />
+          {settings.winback.sendWindowMode === 'fixed' && (
+            <div className="space-y-2">
+              <p className="text-xs text-gray-400">Follow-ups are sent only at these times (IST). A step still waits for its delay first, then goes out at the next fixed time — e.g. set 11:00 and everything due is sent at 11 AM.</p>
+              {(settings.winback.sendFixedTimes || []).map((t, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <Input type="time" value={t}
+                    onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, sendFixedTimes: (s.winback.sendFixedTimes || []).map((x, j) => j === i ? e.target.value : x) } }))} />
+                  <button type="button" className="text-xs text-red-500 hover:underline"
+                    onClick={() => setSettings(s => ({ ...s, winback: { ...s.winback, sendFixedTimes: (s.winback.sendFixedTimes || []).filter((_, j) => j !== i) } }))}>Remove</button>
+                </div>
+              ))}
+              {(settings.winback.sendFixedTimes || []).length < 5 && (
+                <button type="button" className="text-sm text-primary-600 hover:underline"
+                  onClick={() => setSettings(s => ({ ...s, winback: { ...s.winback, sendFixedTimes: [...(s.winback.sendFixedTimes || []), '11:00'] } }))}>+ Add time</button>
+              )}
+            </div>
+          )}
           {settings.winback.sendWindowMode === 'window' && (
             <div className="grid grid-cols-2 gap-3">
               <Input label="From" type="time" value={settings.winback.sendStart}
@@ -609,13 +687,18 @@ export default function AutomationsHub() {
                   <Textarea rows={2} value={step.message}
                     onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, steps: s.winback.steps.map((x, j) => j === i ? { ...x, message: e.target.value } : x) } }))}
                     placeholder="Hi {first_name}, just following up..." />
+                  <MediaField url={step.mediaUrl} mediaType={step.mediaType}
+                    onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, winback: { ...s.winback, steps: s.winback.steps.map((x, j) => j === i ? { ...x, mediaUrl, mediaType } : x) } }))} />
                 </div>
               ))}
             </div>
             {settings.winback.steps.length < 5 && (
               <button type="button" className="mt-2 text-sm text-primary-600 hover:underline"
-                onClick={() => setSettings(s => ({ ...s, winback: { ...s.winback, steps: [...s.winback.steps, { delayValue: s.winback.steps.length ? 1 : (s.winback.amount || 2), delayUnit: (s.winback.steps.length ? 'days' : s.winback.unit) as 'minutes' | 'hours' | 'days', message: '' }] } }))}>+ Add follow-up step</button>
+                onClick={() => setSettings(s => ({ ...s, winback: { ...s.winback, steps: [...s.winback.steps, { delayValue: s.winback.steps.length ? 1 : (s.winback.amount || 2), delayUnit: (s.winback.steps.length ? 'days' : s.winback.unit) as 'minutes' | 'hours' | 'days', message: '', mediaUrl: '', mediaType: 'image' }] } }))}>+ Add follow-up step</button>
             )}
+            <MediaField url={settings.winback.mediaUrl} mediaType={settings.winback.mediaType}
+              onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, winback: { ...s.winback, mediaUrl, mediaType } }))} />
+            <p className="text-xs text-gray-400 mt-1">This media is used for any follow-up step that has no media of its own (free-text messages only — approved templates carry their own header).</p>
           </div>
 
           {/* AI follow-up */}
@@ -635,13 +718,14 @@ export default function AutomationsHub() {
                 <div className="grid grid-cols-3 gap-2">
                   <Input label="Max follow-ups" type="number" value={String(settings.winback.aiMaxFollowups)}
                     onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, aiMaxFollowups: Number(e.target.value) || 0 } }))} />
-                  <Input label="Gap" type="number" value={String(settings.winback.aiGapValue)}
-                    onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, aiGapValue: Number(e.target.value) || 1 } }))} />
+                  <Input label="Gap (blank = AI decides)" type="number" placeholder="AI decides"
+                    value={settings.winback.aiGapValue ? String(settings.winback.aiGapValue) : ''}
+                    onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, aiGapValue: Number(e.target.value) || 0 } }))} />
                   <Select label="Unit" value={settings.winback.aiGapUnit}
                     onChange={e => setSettings(s => ({ ...s, winback: { ...s.winback, aiGapUnit: e.target.value as 'minutes' | 'hours' | 'days' } }))}
                     options={[{ value: 'minutes', label: 'Minutes' }, { value: 'hours', label: 'Hours' }, { value: 'days', label: 'Days' }]} />
                 </div>
-                <p className="text-xs text-gray-400">Uses whichever AI provider you have enabled in AI Settings. AI messages are free text, so they are only sent inside the 24-hour window.</p>
+                <p className="text-xs text-gray-400">Leave the gap blank and the AI picks the waiting time itself from your prompt. Uses whichever AI provider you have enabled in AI Settings. AI messages are free text, so they are only sent inside the 24-hour window.</p>
               </div>
             )}
           </div>
@@ -656,7 +740,7 @@ export default function AutomationsHub() {
           <p className="text-xs text-gray-400">Inside the 24-hour window your step / AI messages are sent (free text, saves cost). Outside the window only the approved template can be sent — if none is selected, that step is skipped until the customer replies.</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
-            <Button loading={saving} onClick={() => save({ winback: settings.winback })}>Save</Button>
+            <Button loading={saving} onClick={() => save({ winback: { ...settings.winback, customMessage: settings.winback.steps.length ? settings.winback.customMessage : '' } })}>Save</Button>
           </div>
         </div>
       </Modal>
@@ -673,6 +757,7 @@ export default function AutomationsHub() {
             placeholder="Sorry, we missed your call. Please send us a message here and we will reply right away 🙏" />
           <p className="text-xs text-gray-400">When a customer&apos;s WhatsApp call goes unanswered (by you or the AI), this message is sent immediately. Variables: {'{first_name}'} {'{full_name}'}</p>
           <StickerField value={settings.missedCall.stickerUrl} onChange={url => setSettings(s => ({ ...s, missedCall: { ...s.missedCall, stickerUrl: url } }))} />
+          <MediaField url={settings.missedCall.mediaUrl} mediaType={settings.missedCall.mediaType} onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, missedCall: { ...s.missedCall, mediaUrl, mediaType } }))} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
             <Button loading={saving} onClick={() => save({ missedCall: settings.missedCall })}>Save</Button>
@@ -737,21 +822,23 @@ export default function AutomationsHub() {
       {/* Auto Assign */}
       <Modal isOpen={modal === 'autoassign'} onClose={() => setModal(null)} title="Auto Assign Rules" size="lg">
         <div className="space-y-4">
-          <p className="text-xs text-gray-500">When an incoming message matches a keyword, the chat is auto-assigned to the selected agent and the contact is labeled with the tag.</p>
+          <p className="text-xs text-gray-500">When an incoming message matches a keyword, the chat is auto-assigned to the selected agent — or to the AI Agent, which then replies automatically — and the contact is labeled with the tag.</p>
           {settings.autoAssignRules.map((r, i) => (
             <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_120px_1fr_1fr_36px] gap-2 items-end p-3 bg-gray-50 rounded-lg">
               <Input label="Keyword" value={r.keyword} onChange={e => setSettings(s => ({ ...s, autoAssignRules: s.autoAssignRules.map((x, j) => j === i ? { ...x, keyword: e.target.value } : x) }))} placeholder="e.g. pricing" />
               <Select label="Match" value={r.matchType || 'contains'} onChange={e => setSettings(s => ({ ...s, autoAssignRules: s.autoAssignRules.map((x, j) => j === i ? { ...x, matchType: e.target.value } : x) }))}
                 options={[{ value: 'contains', label: 'Contains' }, { value: 'exact', label: 'Exact' }, { value: 'starts_with', label: 'Starts with' }]} />
-              <Select label="Assign to agent" value={typeof r.agent === 'object' && r.agent ? r.agent._id : (r.agent as string) || ''}
-                onChange={e => setSettings(s => ({ ...s, autoAssignRules: s.autoAssignRules.map((x, j) => j === i ? { ...x, agent: e.target.value } : x) }))}
-                options={[{ value: '', label: '— None —' }, ...agents.map(a => ({ value: a._id, label: a.name }))]} />
+              <Select label="Assign to" value={r.assignAi ? 'ai' : (typeof r.agent === 'object' && r.agent ? r.agent._id : (r.agent as string) || '')}
+                onChange={e => setSettings(s => ({ ...s, autoAssignRules: s.autoAssignRules.map((x, j) => j === i
+                  ? { ...x, assignAi: e.target.value === 'ai', agent: e.target.value === 'ai' ? '' : e.target.value }
+                  : x) }))}
+                options={[{ value: '', label: '— None —' }, { value: 'ai', label: '🤖 AI Agent (AI replies)' }, ...agents.map(a => ({ value: a._id, label: a.name }))]} />
               <Input label="Label / Tag" value={r.tag} onChange={e => setSettings(s => ({ ...s, autoAssignRules: s.autoAssignRules.map((x, j) => j === i ? { ...x, tag: e.target.value } : x) }))} placeholder="e.g. sales" />
               <button onClick={() => setSettings(s => ({ ...s, autoAssignRules: s.autoAssignRules.filter((_, j) => j !== i) }))}
                 className="p-2 hover:bg-red-50 rounded-lg mb-0.5"><Trash2 className="w-4 h-4 text-red-400" /></button>
             </div>
           ))}
-          <button onClick={() => setSettings(s => ({ ...s, autoAssignRules: [...s.autoAssignRules, { keyword: '', matchType: 'contains', agent: '', tag: '' }] }))}
+          <button onClick={() => setSettings(s => ({ ...s, autoAssignRules: [...s.autoAssignRules, { keyword: '', matchType: 'contains', agent: '', tag: '', assignAi: false }] }))}
             className="flex items-center gap-1.5 text-sm text-emerald-600 font-medium hover:text-emerald-700"><Plus className="w-4 h-4" /> Add Rule</button>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
