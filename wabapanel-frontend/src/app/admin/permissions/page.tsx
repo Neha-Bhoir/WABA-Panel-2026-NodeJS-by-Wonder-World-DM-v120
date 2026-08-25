@@ -5,13 +5,23 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { adminApi } from '@/lib/api';
 import toast from 'react-hot-toast';
+import { PERMISSION_TREE } from '@/components/layout/ClientSidebar';
 
 const ROLES = ['admin', 'user', 'agent', 'super_admin'];
-const MODULES = [
+
+// Legacy module keys that roles may already have stored against them.
+const LEGACY_MODULES = [
   'dashboard', 'chat', 'analytics', 'contacts', 'segments', 'tags', 'templates',
   'broadcasts', 'drips', 'automations', 'whatsapp', 'forms', 'shortLinks',
   'agents', 'teams', 'subscriptions', 'billing', 'settings', 'pipelines', 'appointments',
 ];
+
+// The rest of the rows come from the live client menu, so every feature added
+// to the panel shows up here without touching this page again.
+const MODULE_LABELS: Record<string, string> = Object.fromEntries(
+  PERMISSION_TREE.map(s => [s.moduleKey, s.label])
+);
+const MODULES = Array.from(new Set([...PERMISSION_TREE.map(s => s.moduleKey), ...LEGACY_MODULES]));
 const ACTIONS = ['view', 'create', 'edit', 'delete'];
 
 type PermissionsData = Record<string, Record<string, Record<string, boolean>>>;
@@ -138,7 +148,7 @@ export default function PermissionsPage() {
             <tbody>
               {MODULES.map(mod => (
                 <tr key={mod} className="border-b border-gray-100 hover:bg-gray-50">
-                  <td className="py-3 px-4 text-sm font-medium capitalize text-gray-800">{mod.replace(/([A-Z])/g, ' $1')}</td>
+                  <td className="py-3 px-4 text-sm font-medium capitalize text-gray-800">{MODULE_LABELS[mod] || mod.replace(/([A-Z])/g, ' $1')}</td>
                   {ACTIONS.map(act => (
                     <td key={act} className="text-center py-3 px-4">
                       <input type="checkbox" checked={permissions[selectedRole]?.[mod]?.[act] || false} onChange={() => togglePermission(mod, act)}
