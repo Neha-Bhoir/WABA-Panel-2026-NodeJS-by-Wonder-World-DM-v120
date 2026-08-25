@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Save, User, Key, Globe, Webhook, Plus, Trash2 } from 'lucide-react';
+import { Save, User, Key, Globe, Webhook, Plus, Trash2, Percent } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -119,6 +119,16 @@ export default function SettingsPage() {
     name: currentWorkspace?.name || '', timezone: currentWorkspace?.timezone || 'Asia/Kolkata',
     apiKey: currentWorkspace?.apiKey || '', webhookUrl: currentWorkspace?.webhookUrl || '',
   });
+  const wsTax = (currentWorkspace as unknown as { settings?: { taxRate?: number; taxName?: string; gstin?: string; taxParts?: { name: string; rate: number }[] } })?.settings;
+  const [tax, setTax] = useState({
+    split: (wsTax?.taxParts || []).length > 0,
+    rate: String(wsTax?.taxRate ?? ''),
+    name: wsTax?.taxName || 'GST',
+    gstin: wsTax?.gstin || '',
+    cgst: String(wsTax?.taxParts?.[0]?.rate ?? ''),
+    sgst: String(wsTax?.taxParts?.[1]?.rate ?? ''),
+  });
+  const [savingTax, setSavingTax] = useState(false);
   const [saving, setSaving] = useState(false);
 
 
@@ -156,6 +166,25 @@ export default function SettingsPage() {
       setSubmitting(false);
     }
     setSaving(false);
+  };
+
+  const handleTaxSave = async () => {
+    if (!currentWorkspace) return;
+    setSavingTax(true);
+    try {
+      const parts = tax.split
+        ? [{ name: 'CGST', rate: Number(tax.cgst) || 0 }, { name: 'SGST', rate: Number(tax.sgst) || 0 }].filter(p => p.rate > 0)
+        : [];
+      const rate = parts.length ? parts.reduce((s, p) => s + p.rate, 0) : Number(tax.rate) || 0;
+      await workspaceApi.update(currentWorkspace._id, {
+        settings: { ...(wsTax || {}), taxRate: rate, taxName: tax.name || 'GST', gstin: tax.gstin.trim(), taxParts: parts },
+      });
+      toast.success('Tax settings saved');
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || 'Failed');
+    }
+    setSavingTax(false);
   };
 
   return (
@@ -205,6 +234,39 @@ export default function SettingsPage() {
                   { value: 'Europe/London', label: 'Europe/London (GMT)' },
                 ]} />
               <Button onClick={handleWorkspaceSave} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
+            </div>
+          </Card>
+        )},
+
+        { key: 'tax', label: 'Tax / GST', content: (
+          <Card>
+            <div className="space-y-4 max-w-lg">
+              <h3 className="text-lg font-semibold flex items-center gap-2"><Percent className="w-5 h-5" /> Tax / GST</h3>
+              <p className="text-xs text-gray-500">This tax applies to your catalogue orders and invoices. A product that has its own Tax % keeps that rate.</p>
+              <Input label="GSTIN / Tax registration number" value={tax.gstin} onChange={(e) => setTax({ ...tax, gstin: e.target.value })} placeholder="e.g. 09ABCDE1234F1Z5" />
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="taxsplit" checked={!tax.split} onChange={() => setTax({ ...tax, split: false })} /> Single tax
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="taxsplit" checked={tax.split} onChange={() => setTax({ ...tax, split: true })} /> Split (CGST + SGST)
+                </label>
+              </div>
+              {tax.split ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input label="CGST %" type="number" value={tax.cgst} onChange={(e) => setTax({ ...tax, cgst: e.target.value })} placeholder="9" />
+                  <Input label="SGST %" type="number" value={tax.sgst} onChange={(e) => setTax({ ...tax, sgst: e.target.value })} placeholder="9" />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input label="Tax %" type="number" value={tax.rate} onChange={(e) => setTax({ ...tax, rate: e.target.value })} placeholder="18 (0 = no tax)" />
+                  <Input label="Tax name" value={tax.name} onChange={(e) => setTax({ ...tax, name: e.target.value })} placeholder="GST" />
+                </div>
+              )}
+              <p className="text-xs text-gray-400">
+                Total charged: {tax.split ? (Number(tax.cgst) || 0) + (Number(tax.sgst) || 0) : (Number(tax.rate) || 0)}%
+              </p>
+              <Button onClick={handleTaxSave} loading={savingTax} icon={<Save className="w-4 h-4" />}>Save</Button>
             </div>
           </Card>
         )},
