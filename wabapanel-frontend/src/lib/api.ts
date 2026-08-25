@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'https://waba-backend-6sug.onrender.com/api',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api',
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 });
@@ -96,6 +96,7 @@ export const workspaceApi = {
   refreshWhatsAppDetails: (id: string) => api.post(`/workspaces/${id}/whatsapp/refresh`),
   getWhatsAppHealth: (id: string) => api.get(`/workspaces/${id}/whatsapp/health`),
   embeddedSignup: (id: string, data: object) => api.post(`/workspaces/${id}/whatsapp/embedded-signup`, data),
+  coexistenceSync: (id: string) => api.post(`/workspaces/${id}/whatsapp/coexistence-sync`),
   generateApiKey: (id: string) => api.post(`/workspaces/${id}/api-key`),
   listApiWebhooks: (id: string) => api.get(`/workspaces/${id}/api-webhooks`),
   addApiWebhook: (id: string, data: { url: string; events: string[] }) => api.post(`/workspaces/${id}/api-webhooks`, data),
@@ -140,6 +141,9 @@ export const templateApi = {
   update: (id: string, data: object) => api.put(`/templates/${id}`, data),
   delete: (id: string) => api.delete(`/templates/${id}`),
   syncFromWhatsApp: () => api.post('/templates/sync'),
+  library: (params?: Record<string, unknown>) => api.get('/templates/library', { params }),
+  useFromLibrary: (presetId: string) => api.post(`/templates/library/${presetId}`, {}),
+  flagForReview: (id: string, body?: { category?: string; createCopy?: boolean; copyName?: string }) => api.post(`/templates/${id}/flag-review`, body || {}),
 };
 
 // Campaigns
@@ -230,9 +234,9 @@ export const crmApi = {
   timeline: (contactId: string, msgBefore?: string) => api.get(`/crm/timeline/${contactId}`, { params: msgBefore ? { msgBefore } : {} }),
   followups: () => api.get('/crm/followups'),
   calls: (params?: { search?: string; status?: string; disposition?: string; direction?: string; from?: string; to?: string; page?: number }) => api.get('/crm/calls', { params }),
-  leads: (params?: { search?: string; page?: number; dir?: string; from?: string; to?: string; tag?: string; stage?: string; closed?: string; valueMin?: string; valueMax?: string; reminder?: string; agent?: string; sort?: string; sortBy?: string; sortDir?: string; callStatus?: string; aging?: string }) => api.get('/crm/leads', { params }),
+  leads: (params?: { search?: string; page?: number; dir?: string; from?: string; to?: string; tag?: string; stage?: string; closed?: string; valueMin?: string; valueMax?: string; reminder?: string; remindFrom?: string; remindTo?: string; agent?: string; sort?: string; sortBy?: string; sortDir?: string; callStatus?: string; aging?: string }) => api.get('/crm/leads', { params }),
   updateFollowup: (id: string, data: { contactedRemark?: string; contacted?: boolean }) => api.patch(`/crm/followups/${id}`, data),
-  leadStats: () => api.get('/crm/leads/stats'),
+  leadStats: () => api.get('/crm/leads/stats', { params: { tzOffset: new Date().getTimezoneOffset() } }),
   leadAgents: () => api.get('/crm/lead-agents'),
   updateLeadComment: (contactId: string, comment: string) => api.patch(`/crm/leads/${contactId}/comment`, { comment }),
   closeLead: (contactId: string, reason: string) => api.patch(`/crm/leads/${contactId}/close`, { reason }),
@@ -300,6 +304,17 @@ export const shortLinkApi = {
   create: (data: object) => api.post('/short-links', data),
   update: (id: string, data: object) => api.put(`/short-links/${id}`, data),
   delete: (id: string) => api.delete(`/short-links/${id}`),
+  stats: (id: string) => api.get(`/short-links/${id}/stats`),
+  qrUrl: (id: string) => `${(process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/$/, '')}/short-links/${id}/qr`,
+};
+
+// Lead source tracking links / QR codes
+export const trackedLinkApi = {
+  list: () => api.get('/tracked-links'),
+  create: (data: object) => api.post('/tracked-links', data),
+  qr: (id: string) => api.get(`/tracked-links/${id}/qr`),
+  update: (id: string, data: object) => api.put(`/tracked-links/${id}`, data),
+  delete: (id: string) => api.delete(`/tracked-links/${id}`),
 };
 
 // Appointments
@@ -422,6 +437,13 @@ export const botFlowApi = {
   preset: (preset: string) => api.post('/bot-flows/preset', { preset }),
   update: (id: string, data: object) => api.put(`/bot-flows/${id}`, data),
   delete: (id: string) => api.delete(`/bot-flows/${id}`),
+  export: (id: string) => api.get(`/bot-flows/${id}/export`),
+  import: (flow: object) => api.post('/bot-flows/import', { flow }),
+  report: (params: Record<string, unknown>) => api.get('/bot-flows/report', { params }),
+  reportFile: (params: Record<string, unknown>) => api.get('/bot-flows/report', { params, responseType: 'blob' }),
+  marketplace: () => api.get('/bot-flows/marketplace'),
+  marketplaceItem: (id: string) => api.get(`/bot-flows/marketplace/${id}`),
+  marketplaceInstall: (id: string, data: { name?: string }) => api.post(`/bot-flows/marketplace/${id}/install`, data),
 };
 
 export const keywordApi = {
@@ -442,6 +464,21 @@ export const eventApi = {
 };
 
 // AI Calling
+export const migrationApi = {
+  platforms: () => api.get('/migration/platforms'),
+  summary: () => api.get('/migration/summary'),
+  preview: (data: FormData) => api.post('/migration/preview', data),
+  import: (data: FormData) => api.post('/migration/import', data),
+  export: (format: 'json' | 'csv') => api.get('/migration/export', { params: { format }, responseType: 'blob' }),
+};
+
+export const callLogApi = {
+  list: (params?: Record<string, unknown>) => api.get('/call-logs', { params }),
+  stats: (params?: Record<string, unknown>) => api.get('/call-logs/stats', { params }),
+  exportCsv: (params?: Record<string, unknown>) => api.get('/call-logs/export', { params, responseType: 'blob' }),
+  update: (id: string, data: object) => api.put(`/call-logs/${id}`, data),
+};
+
 export const aiCallingApi = {
   getAgents: () => api.get('/ai-calling'),
   getAgent: (id: string) => api.get('/ai-calling/' + id),
@@ -480,6 +517,18 @@ export const dripApi = {
   delete: (id: string) => api.delete(`/drips/${id}`),
   start: (id: string) => api.post(`/drips/${id}/start`),
   pause: (id: string) => api.post(`/drips/${id}/pause`),
+};
+
+export const sequenceApi = {
+  list: (params?: object) => api.get('/sequences', { params }),
+  get: (id: string) => api.get(`/sequences/${id}`),
+  create: (data: object) => api.post('/sequences', data),
+  update: (id: string, data: object) => api.put(`/sequences/${id}`, data),
+  delete: (id: string) => api.delete(`/sequences/${id}`),
+  start: (id: string) => api.post(`/sequences/${id}/start`),
+  pause: (id: string) => api.post(`/sequences/${id}/pause`),
+  stop: (id: string, contactId?: string) => api.post(`/sequences/${id}/stop`, contactId ? { contactId } : {}),
+  enrollments: (id: string, params?: object) => api.get(`/sequences/${id}/enrollments`, { params }),
 };
 
 // Admin APIs
@@ -549,10 +598,13 @@ export const adminApi = {
   createCurrency: (data: object) => api.post('/admin/currencies', data),
   updateCurrency: (id: string, data: object) => api.put(`/admin/currencies/${id}`, data),
   seedCurrencies: () => api.post('/admin/currencies/seed', {}),
+  refreshCurrencyRates: (source?: 'live' | 'manual') => api.post('/admin/currencies/refresh-rates', source ? { source } : {}),
   deleteCurrency: (id: string) => api.delete(`/admin/currencies/${id}`),
   // Taxes
   getTaxes: () => api.get('/admin/taxes'),
   createTax: (data: object) => api.post('/admin/taxes', data),
+  updateTax: (id: string, data: object) => api.put(`/admin/taxes/${id}`, data),
+  updateTaxMode: (taxMode: string) => api.put('/admin/taxes/mode', { taxMode }),
   deleteTax: (id: string) => api.delete(`/admin/taxes/${id}`),
   // FAQ
   getFAQs: () => api.get('/admin/faqs'),
@@ -734,6 +786,4 @@ export const platformApi = {
   adminDeleteBackup: (name: string) => api.delete(`/platform/admin/backups/${name}`),
   adminHealth: () => api.get('/platform/admin/health'),
   adminHealthReport: (force?: boolean) => api.get('/platform/admin/health-report', { params: force ? { force: 1 } : {}, timeout: 120000 }),
-  adminMaintenance: () => api.get('/platform/admin/maintenance'),
-  adminSetMaintenance: (data: { isEnabled: boolean; message?: string }) => api.put('/platform/admin/maintenance', data),
 };
