@@ -55,7 +55,7 @@ export default function DripsPage() {
   const fetchAll = async () => {
     try {
       const [dripRes, tmpRes, segRes, tagRes] = await Promise.allSettled([
-        dripApi.list(), templateApi.list(), segmentApi.list(), tagApi.list(),
+        dripApi.list(), templateApi.list({ limit: 500 }), segmentApi.list(), tagApi.list(),
       ]);
       if (dripRes.status === 'fulfilled') setDrips(dripRes.value.data.data || []);
       if (tmpRes.status === 'fulfilled') setTemplates(tmpRes.value.data.data || []);
