@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
+import { useCurrency, symbolFor } from '@/lib/currency';
 import { ShoppingCart, Eye, Package, Truck } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Table from '@/components/ui/Table';
@@ -29,13 +30,10 @@ interface Order {
 const STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'];
 const PAYMENT_STATUSES = ['unpaid', 'paid', 'refunded'];
 
-const money = (p?: number, cur?: string) => {
-  const v = p || 0;
-  const sym = cur === 'USD' ? '$' : cur === 'EUR' ? '€' : cur === 'GBP' ? '£' : cur === 'INR' ? '₹' : '';
-  return sym ? `${sym}${v.toLocaleString()}` : `${cur || ''} ${v.toLocaleString()}`.trim();
-};
+const money = (p?: number, cur?: string) => `${symbolFor(cur)}${(p || 0).toLocaleString()}`;
 
 export default function OrdersPage() {
+  useCurrency();
   const { currentWorkspace } = useAuthStore();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
