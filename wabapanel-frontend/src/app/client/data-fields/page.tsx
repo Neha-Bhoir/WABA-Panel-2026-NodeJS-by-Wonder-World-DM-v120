@@ -93,8 +93,8 @@ export default function DataFieldsPage() {
     <div className="p-6">
       <div className="page-hero flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Data Fields</h1>
-          <p className="text-sm text-gray-500 mt-1">Manage custom contact data fields</p>
+          <h1 className="text-2xl font-bold text-gray-900">Custom Fields</h1>
+          <p className="text-sm text-gray-500 mt-1">Manage custom contact fields</p>
         </div>
         <button onClick={() => { setEditingField(null); setForm({ label: "", type: "text", options: "", required: false, defaultValue: "" }); setShowForm(true); }} className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 flex items-center gap-2">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
@@ -118,6 +118,7 @@ export default function DataFieldsPage() {
                 <option value="date">Date</option>
                 <option value="dropdown">Dropdown</option>
                 <option value="checkbox">Checkbox</option>
+                <option value="boolean">Boolean (Yes/No)</option>
                 <option value="email">Email</option>
                 <option value="phone">Phone</option>
                 <option value="url">URL</option>
@@ -131,7 +132,15 @@ export default function DataFieldsPage() {
             )}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Default Value</label>
-              <input type="text" value={form.defaultValue} onChange={e => setForm({ ...form, defaultValue: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg" />
+              {form.type === "boolean" ? (
+                <select value={form.defaultValue} onChange={e => setForm({ ...form, defaultValue: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
+                  <option value="">Not set</option>
+                  <option value="true">Yes</option>
+                  <option value="false">No</option>
+                </select>
+              ) : (
+                <input type="text" value={form.defaultValue} onChange={e => setForm({ ...form, defaultValue: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg" />
+              )}
             </div>
             <div className="flex items-center pt-6">
               <input type="checkbox" checked={form.required} onChange={e => setForm({ ...form, required: e.target.checked })} className="h-4 w-4 text-emerald-600 rounded" />
@@ -173,7 +182,7 @@ export default function DataFieldsPage() {
                 <tr key={f._id} className={`hover:bg-gray-50 ${selectedIds.includes(f._id) ? 'bg-red-50/50' : ''}`}>
                   <td className="px-6 py-4"><input type="checkbox" checked={selectedIds.includes(f._id)} onChange={() => toggleSelect(f._id)} className="w-4 h-4 accent-red-500 cursor-pointer" /></td>
                   <td className="px-6 py-4 font-medium text-gray-900">{f.label}</td>
-                  <td className="px-6 py-4"><span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">{f.type}</span></td>
+                  <td className="px-6 py-4"><span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">{f.type === "boolean" ? "boolean (Yes/No)" : f.type}</span></td>
                   <td className="px-6 py-4">{f.required ? <span className="text-emerald-600 font-medium">Yes</span> : <span className="text-gray-400">No</span>}</td>
                   <td className="px-6 py-4 text-sm text-gray-500">{f.options?.length ? f.options.join(", ") : "-"}</td>
                   <td className="px-6 py-4 text-right">
