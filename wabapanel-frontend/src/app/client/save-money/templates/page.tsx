@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
+import { useCurrency, sym } from '@/lib/currency';
 import WaTextarea from '@/components/ui/WaTextarea';
 import { Plus, Search, Eye, Trash2, Edit, Image as ImageIcon, Video, File, CheckCircle, X, PiggyBank } from 'lucide-react';
 import Input from '@/components/ui/Input';
@@ -38,6 +39,7 @@ const presetToPreview = (p: { headerType?: string; headerText?: string; mediaUrl
 });
 
 export default function PresetTemplatesPage() {
+  useCurrency();
   const [presets, setPresets] = useState<Preset[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'list' | 'create'>('list');
@@ -247,7 +249,7 @@ export default function PresetTemplatesPage() {
                           const cur = form.productIds;
                           setForm({ ...form, productIds: e.target.checked ? [...cur, p._id].slice(0, 10) : cur.filter(x => x !== p._id) });
                         }} />
-                      <span className="truncate">{p.name}{p.price ? ` — ${p.currency === 'INR' ? '₹' : ''}${p.price}` : ''}</span>
+                      <span className="truncate">{p.name}{p.price ? ` — ${sym()}${p.price}` : ''}</span>
                     </label>
                   ))}
                 </div>
@@ -420,7 +422,7 @@ export default function PresetTemplatesPage() {
           <div className="flex flex-wrap gap-2 mt-3">
             <span className="text-xs font-semibold bg-white/15 backdrop-blur px-3 py-1 rounded-full">{presets.length} templates</span>
             <span className="text-xs font-semibold bg-white/15 backdrop-blur px-3 py-1 rounded-full">⚡ Instant — no approval</span>
-            <span className="text-xs font-semibold bg-white/15 backdrop-blur px-3 py-1 rounded-full">₹0 per message</span>
+            <span className="text-xs font-semibold bg-white/15 backdrop-blur px-3 py-1 rounded-full">{sym()}0 per message</span>
           </div>
         </div>
         <button onClick={() => { setEditId(null); setForm(emptyForm); setView('create'); }} className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-emerald-700 hover:bg-emerald-50 text-sm font-bold shadow whitespace-nowrap transition-colors"><Plus className="w-4 h-4" /> Add Preset Template</button>
