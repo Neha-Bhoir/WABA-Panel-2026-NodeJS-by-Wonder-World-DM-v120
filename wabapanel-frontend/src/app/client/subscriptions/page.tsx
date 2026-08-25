@@ -49,13 +49,14 @@ export default function SubscriptionsPage() {
     const cur = curInfo(selectedCurrency);
     if (!cur) return { amount: base, currency: baseCurrency.toUpperCase(), symbol: baseSymbol };
     const p = plan as unknown as { pricingMode?: string; prices?: { currency: string; monthly: number; quarterly: number; yearly: number }[] };
-    if ((p.pricingMode || 'manual') === 'exchange') {
-      const rate = Number(cur.rate) > 0 ? Number(cur.rate) : 0;
-      return rate ? { amount: Math.round(base * rate), currency: cur.code.toUpperCase(), symbol: cur.symbol } : { amount: base, currency: baseCurrency.toUpperCase(), symbol: baseSymbol };
-    }
+    const rate = Number(cur.rate) > 0 ? Number(cur.rate) : 0;
+    const converted = () => rate
+      ? { amount: Math.round(base * rate), currency: cur.code.toUpperCase(), symbol: cur.symbol }
+      : { amount: base, currency: baseCurrency.toUpperCase(), symbol: baseSymbol };
+    if ((p.pricingMode || 'manual') === 'exchange') return converted();
     const row = (p.prices || []).find(r => (r.currency || '').toUpperCase() === selectedCurrency.toUpperCase());
     const amt = row ? Number(row[billingCycle] || 0) : 0;
-    return amt > 0 ? { amount: amt, currency: cur.code.toUpperCase(), symbol: cur.symbol } : { amount: base, currency: baseCurrency.toUpperCase(), symbol: baseSymbol };
+    return amt > 0 ? { amount: amt, currency: cur.code.toUpperCase(), symbol: cur.symbol } : converted();
   };
   const priceLabel = (plan: Plan) => { const r = resolvePrice(plan); return `${r.symbol}${r.amount}`; };
   const loadGateways = (cur?: string) => {
@@ -66,25 +67,21 @@ export default function SubscriptionsPage() {
       if (gws.some((g: { id: string; configured: boolean; autoRenewEnabled?: boolean }) => g.id === 'razorpay' && g.configured && g.autoRenewEnabled !== false)) setAutoRenew(true);
     }).catch(() => {});
   };
+  const [taxInfo, setTaxInfo] = useState<{ mode: string; name?: string; rate?: number; type?: string } | null>(null);
   const [autoRenewStatus, setAutoRenewStatus] = useState<{ active: boolean; planName?: string; interval?: string; endDate?: string } | null>(null);
   const [cancellingAutoRenew, setCancellingAutoRenew] = useState(false);
   const rawPlan = ((user as unknown as { plan?: Plan })?.plan) || (currentWorkspace?.plan as Plan | undefined);
   const currentPlan: Plan | undefined = rawPlan && plans.some(p => p._id === rawPlan._id) ? rawPlan : plans.find(p => p.price === 0);
 
   useEffect(() => {
-    paymentApi.getPlans().then(r => setPlans(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
+    paymentApi.getPlans().then(r => { setPlans(r.data.data || []); setTaxInfo(r.data.tax || null); }).catch(() => {}).finally(() => setLoading(false));
     platformApi.publicBranding().then(r => { const n = r.data?.data?.name; if (n) setBrandName(n); }).catch(() => {});
     paymentApi.getCurrencies().then(r => {
       const list = r.data.data?.currencies || [];
       const bc = (r.data.data?.baseCurrency || 'INR').toUpperCase();
       setCurrencies(list);
       setBaseCurrency(bc);
-      try {
-        const region = (navigator.language.split('-')[1] || '').toUpperCase();
-        const map: Record<string, string> = { US: 'USD', GB: 'GBP', IN: 'INR', AE: 'AED', SA: 'SAR', AU: 'AUD', CA: 'CAD', SG: 'SGD', MY: 'MYR', JP: 'JPY', CN: 'CNY', HK: 'HKD', NZ: 'NZD', ZA: 'ZAR', QA: 'QAR', KW: 'KWD', BH: 'BHD', OM: 'OMR', BD: 'BDT', PK: 'PKR', LK: 'LKR', NP: 'NPR', ID: 'IDR', PH: 'PHP', TH: 'THB', VN: 'VND', KR: 'KRW', TR: 'TRY', RU: 'RUB', BR: 'BRL', MX: 'MXN', NG: 'NGN', KE: 'KES', EG: 'EGP', CH: 'CHF', SE: 'SEK', NO: 'NOK', DK: 'DKK', PL: 'PLN', IL: 'ILS' };
-        const guess = map[region];
-        setSelectedCurrency(guess && list.some((c: { code: string }) => c.code.toUpperCase() === guess) ? guess : bc);
-      } catch { setSelectedCurrency(bc); }
+      setSelectedCurrency(bc);
     }).catch(() => {});
     loadPendingPayments();
     loadAutoRenew();
@@ -254,7 +251,7 @@ export default function SubscriptionsPage() {
       const maxPrice = Math.max(...plans.map(p => p.price || 0), 0);
       const r = await platformApi.validateCoupon(couponCode.trim(), maxPrice);
       setCouponApplied({ code: r.data.data.code, discount: r.data.data.discountType === 'percent' ? r.data.data.discountValue : r.data.data.discount });
-      toast.success(`Coupon ${r.data.data.code} applied — ${r.data.data.discountType === 'percent' ? r.data.data.discountValue + '% off' : 'Rs.' + r.data.data.discount + ' off'}`);
+      toast.success(`Coupon ${r.data.data.code} applied — ${r.data.data.discountType === 'percent' ? r.data.data.discountValue + '% off' : baseSymbol + r.data.data.discount + ' off'}`);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
       toast.error(error.response?.data?.message || 'Invalid coupon');
@@ -303,7 +300,7 @@ export default function SubscriptionsPage() {
               <p className="text-sm font-semibold text-amber-800">Payment approval pending</p>
               {pendingPayments.map(p => (
                 <p key={p._id} className="text-sm text-amber-700 mt-1">
-                  {p.plan?.name || 'Plan'} — ₹{p.amount} (submitted {new Date(p.createdAt).toLocaleDateString('en-IN')}). Your payment is under review; the plan will be activated once the admin approves it.
+                  {p.plan?.name || 'Plan'} — {baseSymbol}{p.amount} (submitted {new Date(p.createdAt).toLocaleDateString('en-IN')}). Your payment is under review; the plan will be activated once the admin approves it.
                 </p>
               ))}
             </div>
@@ -398,6 +395,11 @@ export default function SubscriptionsPage() {
                     {plan.price === 0 ? 'Free' : priceLabel(plan)}
                   </span>
                   {plan.price > 0 && <span className="text-gray-500 text-sm">/{cycleSuffix}</span>}
+                  {plan.price > 0 && taxInfo?.mode === 'exclusive' && (
+                    <p className="text-xs text-gray-500 mt-1">
+                      + {taxInfo.type === 'fixed' ? `${taxInfo.rate}` : `${taxInfo.rate}%`} {taxInfo.name || 'tax'} at checkout
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="space-y-3 mb-6">
