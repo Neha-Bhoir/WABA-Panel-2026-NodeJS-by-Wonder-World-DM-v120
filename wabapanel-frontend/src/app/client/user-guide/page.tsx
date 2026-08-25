@@ -214,7 +214,7 @@ const SECTIONS: GuideSection[] = [
         q: 'How do I manage contacts, segments and tags?',
         a: [
           'Contacts → Contact Directory lists everyone. Import contacts via CSV (see Import Logs for results). Use Tags to label contacts and Segments to build dynamic groups (e.g. “paid customers”) for targeting.',
-          'Data Fields let you add custom fields (e.g. city, plan) to store extra info per contact.',
+          'Custom Fields let you add your own fields (e.g. city, plan, Yes/No flags) to store extra info per contact.',
         ],
       },
       {
