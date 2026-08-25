@@ -8,12 +8,13 @@ import Modal from '@/components/ui/Modal';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
 import CampaignReportModal from '@/components/campaigns/CampaignReportModal';
+import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
 import { campaignApi, presetMessageApi, segmentApi, tagApi, pipelineApi, mediaApi } from '@/lib/api';
 import type { Campaign, Segment, Tag } from '@/types';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
-interface Preset { _id: string; name: string; body: string; headerType?: string; mediaUrl?: string; }
+interface Preset { _id: string; name: string; body: string; headerType?: string; headerText?: string; mediaUrl?: string; footer?: string; buttons?: { text?: string; type?: string }[]; }
 
 export default function PresetCampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -61,7 +62,21 @@ export default function PresetCampaignsPage() {
   };
 
   const parseNumbers = (text: string) =>
-    Array.from(new Set(text.split(/[\s,;|]+/).map(n => n.replace(/\D/g, '')).filter(n => n.length >= 10)));
+    Array.from(new Set(text.split(/[\n\r,;|\t]+/).flatMap(line => {
+      if (!line.trim()) return [];
+      const digits = line.replace(/\D/g, '').replace(/^0+/, '');
+      // A whole entry is one number (spaces/brackets inside it are fine);
+      // an over-long entry means several numbers share the line, so split it.
+      if (digits.length >= 10 && digits.length <= 15) return [digits];
+      return line.split(/\s+/)
+        .map(p => p.replace(/\D/g, '').replace(/^0+/, ''))
+        .filter(p => p.length >= 10 && p.length <= 15);
+    })));
+
+  // Entries that were dropped (wrong length, non-numeric or duplicate), so a
+  // pasted list never loses numbers silently.
+  const ignoredCount = (text: string) =>
+    Math.max(0, text.split(/[\n\r,;|\t]+/).filter(t => t.trim()).length - parseNumbers(text).length);
 
   const handleCsvUpload = (file: File) => {
     const reader = new FileReader();
@@ -104,6 +119,7 @@ export default function PresetCampaignsPage() {
     const numbers = form.audienceType === 'numbers' ? parseNumbers(numbersText) : [];
     if (form.audienceType === 'numbers' && !numbers.length) { toast.error('Enter at least one valid number'); setSubmitting(false); return; }
     if (form.audienceType === 'pipeline' && !form.pipeline) { toast.error('Select a pipeline'); setSubmitting(false); return; }
+    if (form.audienceType === 'combo' && !form.tags.length && !form.segments.length) { toast.error('Select at least one tag or segment for the filter'); setSubmitting(false); return; }
     try {
       const payload = {
         name: form.name, type: 'preset', presetMessage: form.preset, senderNumberId: form.senderNumberId || '',
@@ -263,13 +279,35 @@ export default function PresetCampaignsPage() {
               </div>
             );
           })()}
+          {(() => {
+            const selPreset = presets.find(p => p._id === form.preset);
+            if (!selPreset) return null;
+            return (
+              <div className="border rounded-lg p-3 bg-gray-50 border-gray-200">
+                <p className="text-xs font-medium text-gray-700 mb-2">Preview — what the contact receives</p>
+                <div className="flex justify-center">
+                  <WhatsAppPhonePreview
+                    title={selPreset.name}
+                    data={{
+                      headerType: selPreset.headerType,
+                      headerText: selPreset.headerText || '',
+                      headerMediaUrl: headerMediaMode === 'custom' && customHeaderUrl ? customHeaderUrl : (selPreset.mediaUrl || ''),
+                      body: selPreset.body || '',
+                      footer: selPreset.footer || '',
+                      buttons: (selPreset.buttons || []).map(b => ({ type: (b.type || 'QUICK_REPLY').toUpperCase(), text: b.text || '' })),
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
           {presets.length === 0 && <p className="text-xs text-amber-600">Create a template on the Preset Templates page first.</p>}
           {waNumbers.length > 1 && (
             <Select label="Send from number" value={form.senderNumberId} onChange={(e) => setForm({ ...form, senderNumberId: e.target.value })}
               options={[{ value: '', label: 'Default number' }, ...waNumbers.map(n => ({ value: n.id, label: n.label }))]} />
           )}
           <Select label="Audience" value={form.audienceType} onChange={(e) => setForm({ ...form, audienceType: e.target.value })}
-            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'pipeline', label: 'By Pipeline Stage' }, { value: 'numbers', label: 'Numbers List / CSV (bina contact save kiye)' }]} />
+            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'combo', label: 'Filter — Tag + Segment (dono match ho tabhi)' }, { value: 'pipeline', label: 'By Pipeline Stage' }, { value: 'numbers', label: 'Numbers List / CSV (bina contact save kiye)' }]} />
           {form.audienceType === 'pipeline' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Select label="Pipeline" value={form.pipeline} onChange={(e) => setForm({ ...form, pipeline: e.target.value, stage: '' })}
@@ -293,12 +331,12 @@ export default function PresetCampaignsPage() {
                   <Plus className="w-4 h-4" /> Upload CSV
                   <input type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvUpload(f); e.target.value = ''; }} />
                 </label>
-                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers</span>
+                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers{ignoredCount(numbersText) > 0 ? ` · ${ignoredCount(numbersText)} ignored (invalid/duplicate)` : ''}</span>
               </div>
               <p className="text-xs text-gray-400">The preset only goes to numbers with an open 24-hr window; the rest are skipped.</p>
             </div>
           )}
-          {form.audienceType === 'segment' && (
+          {(form.audienceType === 'segment' || form.audienceType === 'combo') && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Select Segments</label>
               <div className="flex flex-wrap gap-2">
@@ -311,7 +349,7 @@ export default function PresetCampaignsPage() {
               </div>
             </div>
           )}
-          {form.audienceType === 'tag' && (
+          {(form.audienceType === 'tag' || form.audienceType === 'combo') && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Select Tags</label>
               <div className="flex flex-wrap gap-2">
@@ -323,6 +361,9 @@ export default function PresetCampaignsPage() {
                 ))}
               </div>
             </div>
+          )}
+          {form.audienceType === 'combo' && (
+            <p className="text-xs text-gray-500">Har chuni gayi category match honi chahiye (tag AND segment). Ek category me kai values chunein to unme se koi bhi chalega.</p>
           )}
           <div className="border rounded-lg p-3 bg-amber-50/40 border-amber-100 space-y-2">
             <p className="text-xs font-medium text-gray-700">Schedule (optional) — leave empty to keep as draft and start manually</p>
