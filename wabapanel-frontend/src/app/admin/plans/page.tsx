@@ -31,15 +31,16 @@ export default function PlansPage() {
   const [showModal, setShowModal] = useState(false);
   const [editPlan, setEditPlan] = useState<Plan | null>(null);
   const [currencies, setCurrencies] = useState<CurrencyRow[]>([]);
-  const [pricingMode, setPricingMode] = useState<'manual' | 'exchange'>('manual');
+  const [pricingMode, setPricingMode] = useState<'manual' | 'exchange'>('exchange');
   const [prices, setPrices] = useState<PriceForm>({});
   const [form, setForm] = useState({
-    name: '', description: '', isPopular: false, featureListText: '', price: '0', quarterlyPrice: '0', yearlyPrice: '0', status: 'active', trialDays: '0', trialRequiresMandate: false,
+    name: '', description: '', isPopular: false, featureListText: '', price: '0', quarterlyPrice: '0', yearlyPrice: '0', interval: 'monthly', status: 'active', trialDays: '0', trialRequiresMandate: false,
     limits: Object.fromEntries(LIMIT_FIELDS.map(f => [f, LIMIT_DEFAULT(f)])) as Record<string, number>,
     features: { ...DEFAULT_FEATURES } as Record<string, boolean>,
   });
 
   const baseCurrency = (currencies.find(c => c.isDefault)?.code || 'INR').toUpperCase();
+  const baseSymbol = currencies.find(c => c.isDefault)?.symbol || (baseCurrency === 'INR' ? '\u20b9' : baseCurrency + ' ');
   const foreignCurrencies = currencies.filter(c => c.isActive !== false && c.code.toUpperCase() !== baseCurrency);
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function PlansPage() {
 
   const loadPrices = (plan?: Plan) => {
     const p = plan as unknown as { pricingMode?: 'manual' | 'exchange'; prices?: PriceRow[] } | undefined;
-    setPricingMode(p?.pricingMode === 'exchange' ? 'exchange' : 'manual');
+    setPricingMode(p?.pricingMode === 'manual' ? 'manual' : 'exchange');
     const map: PriceForm = {};
     (p?.prices || []).forEach(row => {
       map[(row.currency || '').toUpperCase()] = { monthly: String(row.monthly ?? 0), quarterly: String(row.quarterly ?? 0), yearly: String(row.yearly ?? 0) };
@@ -62,14 +63,14 @@ export default function PlansPage() {
     if (plan) {
       setEditPlan(plan);
       setForm({
-        name: plan.name, description: (plan as unknown as { description?: string }).description || '', isPopular: !!(plan as unknown as { isPopular?: boolean }).isPopular, featureListText: (((plan as unknown as { featureList?: string[] }).featureList) || []).join('\n'), price: String(plan.price), quarterlyPrice: String(plan.quarterlyPrice ?? 0), yearlyPrice: String(plan.yearlyPrice ?? 0), status: plan.status || 'active', trialDays: String((plan as unknown as { trialDays?: number }).trialDays || 0), trialRequiresMandate: !!(plan as unknown as { trialRequiresMandate?: boolean }).trialRequiresMandate,
+        name: plan.name, description: (plan as unknown as { description?: string }).description || '', isPopular: !!(plan as unknown as { isPopular?: boolean }).isPopular, featureListText: (((plan as unknown as { featureList?: string[] }).featureList) || []).join('\n'), price: String(plan.price), quarterlyPrice: String(plan.quarterlyPrice ?? 0), yearlyPrice: String(plan.yearlyPrice ?? 0), interval: (plan as unknown as { interval?: string }).interval || 'monthly', status: plan.status || 'active', trialDays: String((plan as unknown as { trialDays?: number }).trialDays || 0), trialRequiresMandate: !!(plan as unknown as { trialRequiresMandate?: boolean }).trialRequiresMandate,
         limits: { ...Object.fromEntries(LIMIT_FIELDS.map(f => [f, LIMIT_DEFAULT(f)])), ...(plan.limits || {}) },
         features: { ...DEFAULT_FEATURES, ...((plan.features && typeof plan.features === 'object' && !Array.isArray(plan.features)) ? plan.features as unknown as Record<string, boolean> : {}) },
       });
     } else {
       setEditPlan(null);
       setForm({
-        name: '', description: '', isPopular: false, featureListText: '', price: '0', quarterlyPrice: '0', yearlyPrice: '0', status: 'active', trialDays: '0', trialRequiresMandate: false,
+        name: '', description: '', isPopular: false, featureListText: '', price: '0', quarterlyPrice: '0', yearlyPrice: '0', interval: 'monthly', status: 'active', trialDays: '0', trialRequiresMandate: false,
         limits: Object.fromEntries(LIMIT_FIELDS.map(f => [f, LIMIT_DEFAULT(f)])),
         features: { ...DEFAULT_FEATURES },
       });
@@ -107,9 +108,9 @@ export default function PlansPage() {
     { key: 'name', title: 'Plan', render: (p: Plan) => <span className="font-semibold text-gray-900">{p.name}</span> },
     { key: 'price', title: 'Price', render: (p: Plan) => p.price === 0 && !(p.quarterlyPrice || p.yearlyPrice) ? 'Free' : (
       <div className="text-sm leading-tight">
-        <div>₹{p.price}<span className="text-gray-400">/mo</span></div>
-        {!!(p.quarterlyPrice) && <div className="text-gray-500">₹{p.quarterlyPrice}<span className="text-gray-400">/qtr</span></div>}
-        {!!(p.yearlyPrice) && <div className="text-gray-500">₹{p.yearlyPrice}<span className="text-gray-400">/yr</span></div>}
+        <div>{baseSymbol}{p.price}<span className="text-gray-400">/mo</span></div>
+        {!!(p.quarterlyPrice) && <div className="text-gray-500">{baseSymbol}{p.quarterlyPrice}<span className="text-gray-400">/qtr</span></div>}
+        {!!(p.yearlyPrice) && <div className="text-gray-500">{baseSymbol}{p.yearlyPrice}<span className="text-gray-400">/yr</span></div>}
       </div>
     ) },
     { key: 'status', title: 'Status', render: (p: Plan) => <Badge variant={p.status === 'active' ? 'success' : 'default'}>{p.status || 'active'}</Badge> },
@@ -137,9 +138,9 @@ export default function PlansPage() {
           <div className="grid grid-cols-2 gap-4">
             <Input label="Plan Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
             <Input label="Description (shown on website pricing card)" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            <Input label="Monthly Price (₹)" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-            <Input label="Quarterly Price (₹, 0 = auto 3× monthly)" type="number" value={form.quarterlyPrice} onChange={(e) => setForm({ ...form, quarterlyPrice: e.target.value })} />
-            <Input label="Yearly Price (₹, 0 = auto 10× monthly)" type="number" value={form.yearlyPrice} onChange={(e) => setForm({ ...form, yearlyPrice: e.target.value })} />
+            <Input label={`Monthly Price (${baseSymbol.trim()} ${baseCurrency})`} type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            <Input label={`Quarterly Price (${baseCurrency}, 0 = auto 3× monthly)`} type="number" value={form.quarterlyPrice} onChange={(e) => setForm({ ...form, quarterlyPrice: e.target.value })} />
+            <Input label={`Yearly Price (${baseCurrency}, 0 = auto 10× monthly)`} type="number" value={form.yearlyPrice} onChange={(e) => setForm({ ...form, yearlyPrice: e.target.value })} />
             <Input label="Free Trial Days (0 = no trial)" type="number" value={form.trialDays} onChange={(e) => setForm({ ...form, trialDays: e.target.value })} />
             <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer mt-6">
               <input type="checkbox" checked={form.trialRequiresMandate} onChange={(e) => setForm({ ...form, trialRequiresMandate: e.target.checked })} className="rounded text-emerald-600" />
@@ -149,6 +150,8 @@ export default function PlansPage() {
               <input type="checkbox" checked={form.isPopular} onChange={(e) => setForm({ ...form, isPopular: e.target.checked })} className="rounded text-emerald-600" />
               Mark as &quot;Most Popular&quot; (highlighted on website pricing)
             </label>
+            <Select label="Billing Interval" value={form.interval} onChange={(e) => setForm({ ...form, interval: e.target.value })}
+              options={[{ value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'yearly', label: 'Yearly' }, { value: 'lifetime', label: 'Lifetime (never expires)' }]} />
             <Select label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}
               options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
           </div>
@@ -157,11 +160,11 @@ export default function PlansPage() {
             <h4 className="text-sm font-semibold text-gray-700 mb-2">International Pricing ({foreignCurrencies.length} currency option{foreignCurrencies.length === 1 ? '' : 's'})</h4>
             <p className="text-xs text-gray-500 mb-3">Base currency is <b>{baseCurrency}</b> (the prices above). Manage currencies &amp; rates in Admin → Currencies.</p>
             <div className="flex gap-4 mb-3">
-              <label className="flex items-center gap-2 text-sm"><input type="radio" name="pmode" checked={pricingMode === 'manual'} onChange={() => setPricingMode('manual')} />Manual per-currency price</label>
-              <label className="flex items-center gap-2 text-sm"><input type="radio" name="pmode" checked={pricingMode === 'exchange'} onChange={() => setPricingMode('exchange')} />Auto exchange-rate</label>
+              <label className="flex items-center gap-2 text-sm"><input type="radio" name="pmode" checked={pricingMode === 'exchange'} onChange={() => setPricingMode('exchange')} />Live exchange rate (recommended)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="radio" name="pmode" checked={pricingMode === 'manual'} onChange={() => setPricingMode('manual')} />Manual price per country</label>
             </div>
             {pricingMode === 'exchange' ? (
-              <p className="text-xs bg-blue-50 border border-blue-200 rounded-lg p-3 text-gray-700">Foreign prices are auto-calculated from the base price × each currency&apos;s rate (set in Admin → Currencies). Customers see the converted amount for their currency automatically.</p>
+              <p className="text-xs bg-blue-50 border border-blue-200 rounded-lg p-3 text-gray-700">Foreign prices are auto-calculated from the base price × each currency&apos;s live rate (refreshed daily in Admin → Currencies). Customers see the converted amount for their currency automatically.</p>
             ) : foreignCurrencies.length === 0 ? (
               <p className="text-xs bg-amber-50 border border-amber-200 rounded-lg p-3 text-gray-700">No foreign currencies active yet. Add/activate currencies in Admin → Currencies to set per-currency prices.</p>
             ) : (
