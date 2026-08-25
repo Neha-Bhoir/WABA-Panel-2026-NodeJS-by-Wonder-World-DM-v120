@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Pencil, Download } from 'lucide-react';
+import { Plus, Trash2, Pencil, Download, RefreshCw } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
@@ -20,9 +20,28 @@ export default function CurrenciesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...empty });
+  const [rateSource, setRateSource] = useState<'live' | 'manual'>('live');
+  const [ratesUpdatedAt, setRatesUpdatedAt] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const fetch = () => adminApi.getCurrencies().then(r => setCurrencies(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
+  const fetch = () => adminApi.getCurrencies().then(r => {
+    setCurrencies(r.data.data || []);
+    setRateSource(r.data.rateSource === 'manual' ? 'manual' : 'live');
+    setRatesUpdatedAt(r.data.ratesUpdatedAt || null);
+  }).catch(() => {}).finally(() => setLoading(false));
   useEffect(() => { fetch(); }, []);
+
+  const applyRateSource = async (source: 'live' | 'manual') => {
+    setRefreshing(true);
+    try {
+      const r = await adminApi.refreshCurrencyRates(source);
+      setCurrencies(r.data.data || []);
+      setRateSource(r.data.rateSource === 'manual' ? 'manual' : 'live');
+      setRatesUpdatedAt(r.data.ratesUpdatedAt || null);
+      toast.success(r.data.message || 'Rates updated');
+    } catch { toast.error('Could not fetch live rates'); }
+    finally { setRefreshing(false); }
+  };
 
   const openAdd = () => { setEditId(null); setForm({ ...empty }); setShowModal(true); };
   const openEdit = (c: Currency) => {
@@ -77,11 +96,28 @@ export default function CurrenciesPage() {
       <div className="page-hero flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Currency Options</h1>
-          <p className="text-sm mt-1">Currencies available for plans and billing. &ldquo;Rate / 1 base&rdquo; is used only for exchange-rate priced plans.</p>
+          <p className="text-sm mt-1">Currencies available for plans and billing. &ldquo;Rate / 1 base&rdquo; converts plan prices for customers paying in another currency.</p>
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={seedAll} loading={seeding}>Add all currencies</Button>
           <Button icon={<Plus className="w-4 h-4" />} onClick={openAdd}>Add Currency</Button>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border p-4 flex flex-wrap items-center gap-4">
+        <div>
+          <p className="text-sm font-semibold text-gray-800">Exchange rates</p>
+          <p className="text-xs text-gray-500">
+            {rateSource === 'live'
+              ? 'Fetched automatically every 12 hours from live market rates.'
+              : 'You maintain each rate by hand — nothing is fetched automatically.'}
+            {ratesUpdatedAt && ` Last updated ${new Date(ratesUpdatedAt).toLocaleString()}.`}
+          </p>
+        </div>
+        <div className="flex items-center gap-4 ml-auto">
+          <label className="flex items-center gap-2 text-sm"><input type="radio" name="ratesrc" checked={rateSource === 'live'} onChange={() => applyRateSource('live')} disabled={refreshing} />Live (auto)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="radio" name="ratesrc" checked={rateSource === 'manual'} onChange={() => applyRateSource('manual')} disabled={refreshing} />Manual</label>
+          <Button variant="secondary" icon={<RefreshCw className="w-4 h-4" />} onClick={() => applyRateSource('live')} loading={refreshing}>Refresh now</Button>
         </div>
       </div>
       <Table columns={columns} data={currencies} loading={loading} />
