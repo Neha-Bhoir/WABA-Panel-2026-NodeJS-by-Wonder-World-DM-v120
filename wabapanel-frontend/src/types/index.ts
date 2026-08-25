@@ -11,6 +11,8 @@ export interface User {
   planExpiry: string;
   walletBalance: number;
   permissions: string[];
+  inboxScope?: 'all' | 'assigned';
+  maskNumbers?: boolean;
   lastLogin: string;
   createdAt: string;
 }
@@ -39,14 +41,19 @@ export interface WorkspaceMember {
 export interface WhatsAppConfig {
   extraNumbers?: { phoneNumberId: string; phoneNumber: string; displayName: string }[];
   isConnected: boolean;
-  connectionMethod: '' | 'embedded' | 'qr' | 'manual';
+  connectionMethod: '' | 'embedded' | 'coexistence' | 'qr' | 'manual';
   wabaId: string;
   phoneNumberId: string;
   businessAccountId: string;
+  businessId?: string;
+  businessName?: string;
   accessToken: string;
   phoneNumber: string;
   displayName: string;
   qualityRating: string;
+  nameStatus?: string;
+  codeVerificationStatus?: string;
+  phoneStatus?: string;
   webhookSecret: string;
 }
 
@@ -185,7 +192,8 @@ export interface Campaign {
   template: Template | string;
   audience: { type: string; segments: string[]; tags: string[]; contacts: string[] };
   schedule: { sendAt: string; timezone: string };
-  stats: { total: number; sent: number; delivered: number; read: number; failed: number };
+  stats: { total: number; sent: number; delivered: number; read: number; failed: number; skipped?: number };
+  summary?: string;
   createdAt: string;
 }
 
@@ -197,6 +205,7 @@ export interface Conversation {
   assignedAgent?: { _id: string; name: string; email?: string } | string;
   aiEnabled?: boolean;
   aiDisabled?: boolean;
+  aiEffective?: boolean;
   aiCallEnabled?: boolean;
   status: 'active' | 'resolved' | 'pending' | 'expired' | 'closed';
   lastMessage: Message;
@@ -218,7 +227,10 @@ export interface Message {
   template?: { name: string; language: string; components: unknown[] };
   interactive?: Record<string, unknown>;
   status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
-  sentBy: string;
+  errorCode?: number;
+  errorMessage?: string;
+  failedAt?: string;
+  sentBy: string | { _id: string; name?: string; avatar?: string };
   whatsappMessageId: string;
   waMessageId?: string;
   context?: { messageId?: string; text?: string; from?: string };
@@ -307,6 +319,9 @@ export interface ShortLink {
   workspace: string;
   name: string;
   title: string;
+  description?: string;
+  imageUrl?: string;
+  showPreview?: boolean;
   originalUrl: string;
   shortCode: string;
   shortUrl: string;
@@ -392,7 +407,6 @@ export interface SystemSettings {
   whatsapp: { apiUrl: string; appId: string; appSecret: string };
   email: { host: string; port: number; user: string; pass: string; from: string };
   ai: { providers: AIProvider[]; defaultProvider: string };
-  maintenance: { enabled: boolean; message: string };
 }
 
 export interface AIProvider {
