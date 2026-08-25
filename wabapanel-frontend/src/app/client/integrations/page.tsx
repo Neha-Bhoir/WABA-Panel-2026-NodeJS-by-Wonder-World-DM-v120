@@ -7,14 +7,23 @@ import toast from 'react-hot-toast';
 
 interface IntegrationDef {
   id: string; name: string; description: string; icon: string; category: string; color: string;
-  fields: { key: string; label: string; type: string; placeholder: string }[];
+  fields: { key: string; label: string; type: string; placeholder: string; options?: { value: string; label: string }[] }[];
 }
 
 const integrationDefs: IntegrationDef[] = [
   { id: 'google-calendar', name: 'Google Calendar', description: 'Auto-create calendar events when appointments are booked', icon: 'GC', category: 'productivity', color: '#4285F4',
     fields: [{ key: 'apiKey', label: 'Service Account JSON Key', type: 'textarea', placeholder: 'Paste service account JSON...' }, { key: 'calendarId', label: 'Calendar ID', type: 'text', placeholder: 'e.g. yourname@gmail.com or calendar ID from settings' }] },
+  { id: 'google-workspace', name: 'Google Workspace', description: 'Google Meet, Docs & Forms cards inside Bot Flow Builder', icon: 'GW', category: 'productivity', color: '#1A73E8',
+    fields: [{ key: 'apiKey', label: 'Service Account JSON Key', type: 'textarea', placeholder: 'Paste service account JSON...' },
+      { key: 'subjectEmail', label: 'Workspace user to act as (domain-wide delegation)', type: 'text', placeholder: 'you@yourdomain.com — needed for Google Meet links' },
+      { key: 'calendarId', label: 'Calendar ID for meetings (optional)', type: 'text', placeholder: 'primary' },
+      { key: 'driveFolderId', label: 'Drive folder ID for generated Docs (optional)', type: 'text', placeholder: 'Folder ID from the Drive URL' },
+      { key: 'timezone', label: 'Default meeting timezone (optional)', type: 'text', placeholder: 'Asia/Kolkata' }] },
   { id: 'google-sheets', name: 'Google Sheets', description: 'Sync contacts and data with Google Sheets', icon: 'GS', category: 'productivity', color: '#0F9D58',
-    fields: [{ key: 'apiKey', label: 'Service Account JSON Key', type: 'textarea', placeholder: 'Paste service account JSON...' }, { key: 'sheetId', label: 'Sheet ID', type: 'text', placeholder: 'Google Sheet ID from URL' }] },
+    fields: [{ key: 'apiKey', label: 'Service Account JSON Key', type: 'textarea', placeholder: 'Paste service account JSON...' }, { key: 'sheetId', label: 'Sheet ID', type: 'text', placeholder: 'Google Sheet ID from URL' },
+      { key: 'sheetTab', label: 'Tab / Sheet name', type: 'text', placeholder: 'Sheet1' },
+      { key: 'importFromSheet', label: 'New row in Sheet → WhatsApp (lead import)', type: 'select', placeholder: '',
+        options: [{ value: '', label: 'Off — panel se Sheet me leads jayenge (default)' }, { value: 'on', label: 'On — Sheet me nayi row aane par lead banao + WhatsApp bhejo' }] }] },
   { id: 'shopify', name: 'Shopify', description: 'Sync orders and customers from Shopify', icon: 'S', category: 'ecommerce', color: '#7AB55C',
     fields: [{ key: 'storeUrl', label: 'Store URL', type: 'text', placeholder: 'mystore.myshopify.com' }, { key: 'apiKey', label: 'Admin API Access Token', type: 'password', placeholder: 'shpat_...' }] },
   { id: 'woocommerce', name: 'WooCommerce', description: 'Connect your WooCommerce store', icon: 'WC', category: 'ecommerce', color: '#96588A',
@@ -144,6 +153,25 @@ const SETUP_HINTS: Record<string, { steps: string[]; note?: string }> = {
   website: { steps: ['Your website form backend → POST { name, phone, email } to the Webhook URL above.'] },
   shiprocket: { steps: ['Shiprocket → Settings → Webhooks → add the Webhook URL above for shipment status updates.'] },
   shopify: { steps: ['Shopify Admin → Settings → Notifications → Webhooks → add the URL above for orders/create, orders/fulfilled, refunds/create.'] },
+  'google-workspace': {
+    steps: [
+      'Google Cloud Console → APIs & Services → enable Google Calendar API, Google Drive API, Google Docs API and Google Forms API.',
+      'Create a Service Account → Keys → Add key (JSON) → paste the whole JSON above.',
+      'Google Meet links: Admin console → Security → API controls → Domain-wide delegation → add the service account Client ID with scopes calendar, drive, documents, forms.body.readonly, then fill “Workspace user to act as”.',
+      'Docs templates & Forms: share the template Doc / Form with the service account email (or with the impersonated user) so it can copy and read them.',
+      'Then in Bot Flow Builder add the Google Meet / Google Docs / Google Forms cards.',
+    ],
+    note: 'Without domain-wide delegation a plain service account cannot create Google Meet links (Docs & Forms cards still work).',
+  },
+  'google-sheets': {
+    steps: [
+      'Share the Sheet with your service account email (Editor), and keep the first row as headers — one column named Phone (Name / Email / City optional).',
+      'Integrations → Google Sheets → 🔗 → set “New row in Sheet → WhatsApp” = On and the Tab name, then Connect & Save.',
+      'Submit + approve the “Lead Thank You” template below and turn Auto-send ON.',
+      'Panel checks the Sheet every 2 minutes on its own. For instant sending, paste the Apps Script below into the Sheet (Extensions → Apps Script) and run it once to allow permissions.',
+    ],
+    note: 'Rows that already exist when you switch import ON are skipped (no blast to old leads) — only rows added after that are sent. In import mode the panel stops writing new leads into this Sheet so the two directions do not loop.',
+  },
   woocommerce: { steps: ['WooCommerce → Settings → Advanced → Webhooks → add the URL above for order.created / order.updated.'] },
 };
 
@@ -481,6 +509,12 @@ export default function IntegrationsPage() {
               <div className="flex gap-2">
                 {isConnected ? (
                   <>
+                    {def.id === 'google-sheets' && (
+                      <button onClick={() => openAutomation(def.id)}
+                        className="flex-1 py-2 rounded-lg text-sm font-medium bg-violet-50 text-violet-700 hover:bg-violet-100 flex items-center justify-center gap-1">
+                        <Zap className="w-3 h-3" /> Automation
+                      </button>
+                    )}
                     {automationTypes.has(def.id) ? (
                       <button onClick={() => openAutomation(def.id)}
                         className="flex-1 py-2 rounded-lg text-sm font-medium bg-violet-50 text-violet-700 hover:bg-violet-100 flex items-center justify-center gap-1">
@@ -519,18 +553,23 @@ export default function IntegrationsPage() {
         const rzpWebhookUrl = `${process.env.NEXT_PUBLIC_API_URL || ''}/webhook/razorpay`;
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowConfig(null)}>
-            <div className="bg-white rounded-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-              <div className="p-4 border-b flex items-center gap-3">
+            <div className="bg-white rounded-xl w-full max-w-md max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+              <div className="p-4 border-b flex items-center gap-3 shrink-0">
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-xs" style={{ backgroundColor: def.color }}>{def.icon}</div>
                 <h3 className="font-semibold text-gray-900">Connect {def.name}</h3>
               </div>
-              <div className="p-4 space-y-4">
+              <div className="p-4 space-y-4 overflow-y-auto">
                 {def.fields.map(field => (
                   <div key={field.key}>
                     <label className="block text-sm font-medium text-gray-700 mb-1">{field.label}</label>
                     {field.type === 'textarea' ? (
                       <textarea value={configForm[field.key] || ''} onChange={e => setConfigForm({ ...configForm, [field.key]: e.target.value })}
                         className="w-full px-3 py-2 border rounded-lg text-sm h-24 resize-y" placeholder={field.placeholder} />
+                    ) : field.type === 'select' ? (
+                      <select value={configForm[field.key] || ''} onChange={e => setConfigForm({ ...configForm, [field.key]: e.target.value })}
+                        className="w-full px-3 py-2 border rounded-lg text-sm">
+                        {(field.options || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
                     ) : (
                       <input type={field.type} value={configForm[field.key] || ''} onChange={e => setConfigForm({ ...configForm, [field.key]: e.target.value })}
                         className="w-full px-3 py-2 border rounded-lg text-sm" placeholder={field.placeholder} />
@@ -568,7 +607,7 @@ export default function IntegrationsPage() {
                   );
                 })()}
               </div>
-              <div className="p-4 border-t flex gap-2">
+              <div className="p-4 border-t flex gap-2 shrink-0">
                 <button onClick={() => setShowConfig(null)} className="flex-1 py-2 rounded-lg text-sm border text-gray-600 hover:bg-gray-50">Cancel</button>
                 <button onClick={handleConnect} disabled={connecting} className="flex-1 py-2 rounded-lg text-sm bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">
                   {connecting ? 'Connecting...' : 'Connect & Save'}
@@ -618,6 +657,37 @@ export default function IntegrationsPage() {
                       )}
                     </div>
                   )}
+
+                  {showAuto === 'google-sheets' && setupData.webhookUrl && (() => {
+                    const script = [
+                      'function sendRowToWhatsApp(e) {',
+                      `  var url = '${setupData.webhookUrl}';`,
+                      '  if (!e || !e.range) return;',
+                      '  var sh = e.range.getSheet();',
+                      '  var row = e.range.getRow();',
+                      '  if (row < 2) return;',
+                      '  var cols = sh.getLastColumn();',
+                      '  var headers = sh.getRange(1, 1, 1, cols).getValues()[0];',
+                      '  var values = sh.getRange(row, 1, 1, cols).getValues()[0];',
+                      '  var data = { row: row };',
+                      '  for (var i = 0; i < headers.length; i++) { if (headers[i]) data[String(headers[i])] = String(values[i]); }',
+                      '  UrlFetchApp.fetch(url, { method: "post", contentType: "application/json", payload: JSON.stringify(data), muteHttpExceptions: true });',
+                      '}',
+                    ].join('\n');
+                    return (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Instant trigger — Apps Script (optional)</label>
+                        <textarea readOnly value={script} className="w-full px-3 py-2 border rounded-lg text-[11px] font-mono h-40 bg-gray-50 text-gray-700 resize-y" />
+                        <div className="flex gap-2 mt-2">
+                          <button onClick={() => copyText(script)} className="px-3 py-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 text-xs inline-flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> Copy script</button>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-2">
+                          Sheet → Extensions → Apps Script → paste → Save. Phir Triggers (⏰) → Add trigger → function <b>sendRowToWhatsApp</b>, event = <b>On form submit</b> (Google Form wali sheet ke liye) ya <b>On change</b> (manual entry ke liye) → Save aur permission allow karo.
+                          Script na lagao to bhi chalega — panel har 2 minute me khud nayi rows check karta hai.
+                        </p>
+                      </div>
+                    );
+                  })()}
 
                   {SETUP_HINTS[showAuto] && (
                     <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-4">
