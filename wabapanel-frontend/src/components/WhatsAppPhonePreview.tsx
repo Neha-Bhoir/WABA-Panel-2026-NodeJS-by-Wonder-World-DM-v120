@@ -3,6 +3,16 @@ import React from 'react';
 import { Image as ImageIcon, Video, File, Phone, ExternalLink, Reply, ChevronLeft, Smile, Send } from 'lucide-react';
 
 export interface PreviewButton { type?: string; text: string; }
+// A document sent without a filename shows as "Untitled" in WhatsApp; the panel
+// preview mirrors the readable name derived from the media URL.
+const docName = (url?: string) => {
+  const base = (url || '').split('?')[0].split('/').pop() || '';
+  if (!base) return 'Document';
+  let name = base;
+  try { name = decodeURIComponent(base); } catch { name = base; }
+  return name.replace(/^\d{10,}-/, '').replace(/_/g, ' ') || 'Document';
+};
+
 export interface PreviewData {
   headerType?: string;
   headerText?: string;
@@ -44,7 +54,7 @@ export default function WhatsAppPhonePreview({ data, title }: { data: PreviewDat
           {data.headerType === 'document' && (
             <div className="w-full p-2.5 bg-gray-100 rounded-md mb-1.5 flex items-center gap-2">
               <File className="w-5 h-5 text-red-500 shrink-0" />
-              <span className="text-xs text-gray-600 truncate">{url ? url.split('/').pop() : 'Document'}</span>
+              <span className="text-xs text-gray-600 truncate">{docName(url)}</span>
             </div>
           )}
           {data.headerType === 'text' && data.headerText && (
