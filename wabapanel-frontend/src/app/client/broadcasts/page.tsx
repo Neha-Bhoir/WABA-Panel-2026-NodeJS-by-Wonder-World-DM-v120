@@ -8,7 +8,8 @@ import Modal from '@/components/ui/Modal';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
 import CampaignReportModal from '@/components/campaigns/CampaignReportModal';
-import { campaignApi, templateApi, segmentApi, tagApi, pipelineApi, mediaApi, dataFieldApi } from '@/lib/api';
+import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
+import { campaignApi, templateApi, segmentApi, tagApi, pipelineApi, mediaApi, dataFieldApi, crmApi } from '@/lib/api';
 import type { Campaign, Template, Segment, Tag } from '@/types';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -19,12 +20,13 @@ export default function BroadcastsPage() {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [pipelines, setPipelines] = useState<{ _id: string; name: string; stages?: { name: string }[] }[]>([]);
+  const [leadStages, setLeadStages] = useState<{ _id: string; name: string; color?: string; contactCount?: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '', template: '', audienceType: 'all', channel: '', segments: [] as string[], tags: [] as string[],
-    pipeline: '', stage: '',
+    pipeline: '', stage: '', crmStages: [] as string[],
     scheduledAt: '', timezone: 'Asia/Kolkata',
     senderNumberId: '',
   });
@@ -89,7 +91,21 @@ export default function BroadcastsPage() {
   const [reportCampaign, setReportCampaign] = useState<{ id: string; name: string } | null>(null);
 
   const parseNumbers = (text: string) =>
-    Array.from(new Set(text.split(/[\s,;|]+/).map(n => n.replace(/\D/g, '')).filter(n => n.length >= 10)));
+    Array.from(new Set(text.split(/[\n\r,;|\t]+/).flatMap(line => {
+      if (!line.trim()) return [];
+      const digits = line.replace(/\D/g, '').replace(/^0+/, '');
+      // A whole entry is one number (spaces/brackets inside it are fine);
+      // an over-long entry means several numbers share the line, so split it.
+      if (digits.length >= 10 && digits.length <= 15) return [digits];
+      return line.split(/\s+/)
+        .map(p => p.replace(/\D/g, '').replace(/^0+/, ''))
+        .filter(p => p.length >= 10 && p.length <= 15);
+    })));
+
+  // Entries that were dropped (wrong length, non-numeric or duplicate), so a
+  // pasted list never loses numbers silently.
+  const ignoredCount = (text: string) =>
+    Math.max(0, text.split(/[\n\r,;|\t]+/).filter(t => t.trim()).length - parseNumbers(text).length);
 
   const handleCsvUpload = (file: File) => {
     const reader = new FileReader();
@@ -105,13 +121,14 @@ export default function BroadcastsPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [campRes, tmpRes, segRes, tagRes, pipeRes, dfRes] = await Promise.allSettled([
+      const [campRes, tmpRes, segRes, tagRes, pipeRes, dfRes, stageRes] = await Promise.allSettled([
         campaignApi.list({ type: 'broadcast' }),
         templateApi.list({ status: 'approved', limit: 500 }),
         segmentApi.list(),
         tagApi.list(),
         pipelineApi.list(),
         dataFieldApi.list(),
+        crmApi.stages(),
       ]);
       if (campRes.status === 'fulfilled') setCampaigns(campRes.value.data.data || []);
       if (tmpRes.status === 'fulfilled') setTemplates(tmpRes.value.data.data || []);
@@ -119,6 +136,7 @@ export default function BroadcastsPage() {
       if (tagRes.status === 'fulfilled') setTags(tagRes.value.data.data || []);
       if (pipeRes.status === 'fulfilled') setPipelines(pipeRes.value.data.data || []);
       if (dfRes.status === 'fulfilled') setDataFields((dfRes.value.data.data || []).map((f: { name: string; label?: string }) => ({ name: f.name, label: f.label || f.name })));
+      if (stageRes.status === 'fulfilled') setLeadStages(stageRes.value.data.data || []);
     } catch { /* empty */ }
     setLoading(false);
   };
@@ -133,6 +151,8 @@ export default function BroadcastsPage() {
     const numbers = form.audienceType === 'numbers' ? parseNumbers(numbersText) : [];
     if (form.audienceType === 'numbers' && !numbers.length) { toast.error('Enter at least one valid number'); setSubmitting(false); return; }
     if (form.audienceType === 'pipeline' && !form.pipeline) { toast.error('Select a pipeline'); setSubmitting(false); return; }
+    if (form.audienceType === 'crm_stage' && !form.crmStages.length) { toast.error('Select at least one stage'); setSubmitting(false); return; }
+    if (form.audienceType === 'combo' && !form.tags.length && !form.segments.length && !form.crmStages.length) { toast.error('Select at least one tag, segment or stage for the filter'); setSubmitting(false); return; }
     try {
       const payload = {
         name: form.name, type: 'broadcast', template: form.template, senderNumberId: form.senderNumberId || '',
@@ -143,7 +163,7 @@ export default function BroadcastsPage() {
           for (const [idx, url] of Object.entries(carouselMedia)) { if (url) v[`_carouselMedia${idx}`] = url; }
           return Object.keys(v).length > 0 ? v : undefined;
         })(),
-        audience: { type: form.audienceType, channel: form.channel || undefined, segments: form.segments, tags: form.tags, numbers, pipeline: form.pipeline || undefined, stage: form.stage || undefined },
+        audience: { type: form.audienceType, channel: form.channel || undefined, segments: form.segments, tags: form.tags, numbers, pipeline: form.pipeline || undefined, stage: form.stage || undefined, crmStages: form.crmStages },
         schedule: form.scheduledAt ? { sendAt: form.scheduledAt, timezone: form.timezone } : undefined,
       };
       if (editId) {
@@ -163,13 +183,14 @@ export default function BroadcastsPage() {
     } finally { setSubmitting(false); }
   };
 
-  const handleEdit = (c: Campaign & { targetType?: string; targetChannel?: string; senderNumberId?: string; targetSegments?: string[]; targetTags?: string[]; targetNumbers?: string[]; targetPipeline?: string; targetStage?: string; template?: { _id?: string } | string }) => {
+  const handleEdit = (c: Campaign & { targetType?: string; targetChannel?: string; senderNumberId?: string; targetSegments?: string[]; targetTags?: string[]; targetNumbers?: string[]; targetPipeline?: string; targetStage?: string; targetStages?: string[]; template?: { _id?: string } | string }) => {
     setEditId(c._id);
     setForm({
       name: c.name, template: typeof c.template === 'string' ? c.template : (c.template?._id || ''),
       audienceType: c.targetType || 'all', channel: c.targetChannel || '',
       segments: (c.targetSegments || []).map(String), tags: (c.targetTags || []).map(String),
       pipeline: c.targetPipeline ? String(c.targetPipeline) : '', stage: c.targetStage || '',
+      crmStages: (c.targetStages || []).map(String),
       scheduledAt: '', timezone: 'Asia/Kolkata',
       senderNumberId: c.senderNumberId || '',
     });
@@ -252,7 +273,12 @@ export default function BroadcastsPage() {
   };
 
   const columns = [
-    { key: 'name', title: 'Campaign', render: (c: Campaign) => <span className="font-medium text-gray-900">{c.name}</span> },
+    { key: 'name', title: 'Campaign', render: (c: Campaign) => (
+      <div>
+        <span className="font-medium text-gray-900">{c.name}</span>
+        {c.summary && <p className="text-xs text-amber-600 mt-0.5 max-w-xs">{c.summary}</p>}
+      </div>
+    ) },
     { key: 'status', title: 'Status', render: (c: Campaign) => getStatusBadge(c.status) },
     { key: 'stats', title: 'Sent/Delivered', render: (c: Campaign) => <span>{c.stats?.sent || 0} / {c.stats?.delivered || 0}</span> },
     { key: 'read', title: 'Read', render: (c: Campaign) => c.stats?.read || 0 },
@@ -296,6 +322,31 @@ export default function BroadcastsPage() {
             setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({});
           }}
             options={[{ value: '', label: 'Select template' }, ...templates.map(t => ({ value: t._id, label: `${t.name} (${t.status})` }))]} />
+          {(() => {
+            const selTpl = templates.find(t => t._id === form.template);
+            if (!selTpl) return null;
+            const fill = (t: string) => (t || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (m, key) => variables[key] || m);
+            const hdr = selTpl.header;
+            const headerUrl = headerMediaMode === 'custom' && customHeaderUrl ? customHeaderUrl : (hdr?.mediaUrl || '');
+            return (
+              <div className="border rounded-lg p-3 bg-gray-50 border-gray-200">
+                <p className="text-xs font-medium text-gray-700 mb-2">Preview — what the contact receives</p>
+                <div className="flex justify-center">
+                  <WhatsAppPhonePreview title={selTpl.name} data={{
+                    headerType: hdr?.type,
+                    headerText: fill(hdr?.content || ''),
+                    headerMediaUrl: headerUrl,
+                    body: fill(selTpl.body || ''),
+                    footer: selTpl.footer || '',
+                    buttons: (selTpl.buttons || []).map(b => ({
+                      type: (b.type || '').toUpperCase() === 'URL' ? 'URL' : (b.type || '').toUpperCase() === 'PHONE' ? 'PHONE_NUMBER' : 'QUICK_REPLY',
+                      text: b.text,
+                    })),
+                  }} />
+                </div>
+              </div>
+            );
+          })()}
           {waNumbers.length > 1 && (
             <Select label="Send From Number" value={form.senderNumberId} onChange={(e) => setForm({ ...form, senderNumberId: e.target.value })}
               options={waNumbers.map(n => ({ value: n.id, label: n.label }))} />
@@ -371,14 +422,14 @@ export default function BroadcastsPage() {
           })()}
           {(() => {
             const selTpl = templates.find(t => t._id === form.template);
-            const bodyVars = (selTpl?.body || '').match(/\{\{\d+\}\}/g) || [];
+            const bodyVars = (selTpl?.body || '').match(/\{\{\s*(?:\d+|[a-z][a-z0-9_]*)\s*\}\}/g) || [];
             if (!bodyVars.length) return null;
             return (
               <div className="border rounded-lg p-3 bg-blue-50/40 border-blue-100 space-y-2">
                 <p className="text-xs font-medium text-gray-700">Template Variables ({bodyVars.length})</p>
                 <p className="text-[11px] text-gray-400">Type any custom value on the left (goes to everyone the same), or pick a contact field on the right to auto-fill each contact&apos;s own value. Custom fields you add in Contacts also appear in the dropdown.</p>
                 {bodyVars.map((v: string) => {
-                  const num = v.replace(/[{}]/g, '');
+                  const num = v.replace(/[{}]/g, '').trim();
                   const fieldOptions = [
                     { value: '', label: '— Auto-fill from contact field —' },
                     { value: '{contact_name}', label: 'Contact Name' },
@@ -405,7 +456,7 @@ export default function BroadcastsPage() {
             );
           })()}
           <Select label="Audience" value={form.audienceType} onChange={(e) => setForm({ ...form, audienceType: e.target.value })}
-            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'pipeline', label: 'By Pipeline Stage' }, { value: 'numbers', label: 'Numbers List / CSV (without saving contacts)' }]} />
+            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'combo', label: 'Filter — Tag + Segment + Stage (all must match)' }, { value: 'pipeline', label: 'By Sales Pipeline Stage' }, { value: 'crm_stage', label: 'By Lead Stage (Stage/Pipeline page)' }, { value: 'numbers', label: 'Numbers List / CSV (without saving contacts)' }]} />
           {form.audienceType === 'pipeline' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Select label="Pipeline" value={form.pipeline} onChange={(e) => setForm({ ...form, pipeline: e.target.value, stage: '' })}
@@ -429,12 +480,15 @@ export default function BroadcastsPage() {
                   <Plus className="w-4 h-4" /> Upload CSV
                   <input type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvUpload(f); e.target.value = ''; }} />
                 </label>
-                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers</span>
+                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers{ignoredCount(numbersText) > 0 ? ` · ${ignoredCount(numbersText)} ignored (invalid/duplicate)` : ''}</span>
               </div>
               <p className="text-xs text-gray-400">These numbers will not be saved as contacts — the template is sent directly.</p>
             </div>
           )}
-          {form.audienceType === 'segment' && (
+          {form.audienceType === 'combo' && (
+            <p className="text-[11px] text-gray-500">Pick any combination below — a contact must match <b>every</b> filter you use (e.g. tag “Jaipur” <b>and</b> segment “Digital Marketing”). Multiple values inside one filter mean “any of these”.</p>
+          )}
+          {(form.audienceType === 'segment' || form.audienceType === 'combo') && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Select Segments</label>
               <div className="flex flex-wrap gap-2">
@@ -447,9 +501,32 @@ export default function BroadcastsPage() {
               </div>
             </div>
           )}
-          {form.audienceType === 'tag' && (
+          {(form.audienceType === 'crm_stage' || form.audienceType === 'combo') && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Select Tags</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Select Stages (multiple allowed)</label>
+              {leadStages.length === 0 ? (
+                <p className="text-xs text-gray-400">No stages yet — create them on the Stage/Pipeline page.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {leadStages.map(s => {
+                    const on = form.crmStages.includes(s._id);
+                    return (
+                      <button key={s._id} type="button"
+                        onClick={() => setForm({ ...form, crmStages: on ? form.crmStages.filter(x => x !== s._id) : [...form.crmStages, s._id] })}
+                        className={`px-3 py-1 text-xs rounded-full border ${on ? 'text-white border-transparent' : 'bg-white border-gray-200 text-gray-700'}`}
+                        style={on ? { backgroundColor: s.color || '#8B5CF6' } : undefined}>
+                        {s.name}{typeof s.contactCount === 'number' ? ` (${s.contactCount})` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-[11px] text-gray-400 mt-1">Contacts in any of the selected stages will receive this broadcast.</p>
+            </div>
+          )}
+          {(form.audienceType === 'tag' || form.audienceType === 'combo') && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Select Tags (multiple allowed)</label>
               <div className="flex flex-wrap gap-2">
                 {tags.map(t => (
                   <button key={t._id} onClick={() => setForm({ ...form, tags: form.tags.includes(t._id) ? form.tags.filter(x => x !== t._id) : [...form.tags, t._id] })}
