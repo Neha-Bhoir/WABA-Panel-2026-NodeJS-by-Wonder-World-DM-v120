@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
-import { Wifi, Settings, CheckCircle, Copy, RefreshCw, Activity, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Wifi, Settings, CheckCircle, Copy, RefreshCw, Activity, ShieldCheck, AlertTriangle, ExternalLink } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Card from '@/components/ui/Card';
@@ -8,6 +8,40 @@ import Badge from '@/components/ui/Badge';
 import { workspaceApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
+
+// Meta-branded signup button. Both Embedded Signup and Coexistence use it so an
+// existing WhatsApp Business App number gets the same polished entry point.
+const MetaSignupButton = ({ label, hint, onClick, loading, tone = 'facebook' }: {
+  label: string; hint?: string; onClick: () => void; loading?: boolean; tone?: 'facebook' | 'whatsapp';
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={loading}
+    className={`group inline-flex w-full max-w-sm items-center gap-3 rounded-xl px-5 py-3.5 text-left text-white shadow-md transition-all hover:shadow-lg active:scale-[0.99] disabled:opacity-60 ${
+      tone === 'whatsapp' ? 'bg-[#25D366] hover:bg-[#1FB855]' : 'bg-[#1877F2] hover:bg-[#166FE5]'
+    }`}
+  >
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/20">
+      {loading ? (
+        <RefreshCw className="h-5 w-5 animate-spin" />
+      ) : tone === 'whatsapp' ? (
+        <svg viewBox="0 0 24 24" className="h-5 w-5 fill-white" aria-hidden="true">
+          <path d="M17.47 14.38c-.3-.15-1.75-.86-2.02-.96-.27-.1-.47-.15-.67.15-.2.3-.77.96-.94 1.16-.17.2-.35.22-.65.07-.3-.15-1.12-.41-2.13-1.31-.79-.7-1.32-1.57-1.47-1.87-.15-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.6-.92-2.19-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.01-1.04 2.47 0 1.46 1.06 2.87 1.21 3.07.15.2 2.09 3.19 5.06 4.35 2.97 1.16 2.97.77 3.51.72.54-.05 1.75-.71 2-1.4.25-.69.25-1.28.17-1.4-.07-.12-.27-.2-.57-.35z" />
+          <path d="M12.04 2.5C6.79 2.5 2.5 6.79 2.5 12.04c0 1.68.44 3.31 1.28 4.75L2.5 21.5l4.85-1.27a9.5 9.5 0 0 0 4.69 1.22c5.25 0 9.54-4.29 9.54-9.54S17.29 2.5 12.04 2.5zm0 17.13a7.6 7.6 0 0 1-3.87-1.06l-.28-.16-2.87.75.77-2.8-.18-.29a7.59 7.59 0 1 1 6.43 3.56z" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" className="h-5 w-5 fill-white" aria-hidden="true">
+          <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.85c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.23.2 2.23.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56v1.88h2.78l-.44 2.91h-2.34V22C18.34 21.24 22 17.08 22 12.06z" />
+        </svg>
+      )}
+    </span>
+    <span className="min-w-0">
+      <span className="block text-sm font-semibold leading-tight">{label}</span>
+      {hint && <span className="block text-xs text-white/80">{hint}</span>}
+    </span>
+  </button>
+);
 
 export default function WhatsAppPage() {
   const { currentWorkspace } = useAuthStore();
@@ -18,6 +52,7 @@ export default function WhatsAppPage() {
     businessAccountId: wa?.businessAccountId || '', accessToken: wa?.accessToken || '',
   });
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [extraNumbers, setExtraNumbers] = useState<{ phoneNumberId: string; phoneNumber: string; displayName: string; accessToken?: string; wabaId?: string }[]>(wa?.extraNumbers || []);
   const [newNum, setNewNum] = useState({ phoneNumberId: '', phoneNumber: '', displayName: '', accessToken: '', wabaId: '' });
   const [diffWaba, setDiffWaba] = useState(false);
@@ -37,7 +72,8 @@ export default function WhatsAppPage() {
   interface WaHealth {
     tokenValid: boolean;
     phone: { display_phone_number?: string; verified_name?: string; quality_rating?: string; code_verification_status?: string; platform_type?: string; name_status?: string; messaging_limit_tier?: string; status?: string; throughput?: { level?: string } } | null;
-    waba: { name?: string; account_review_status?: string; business_verification_status?: string; country?: string; ownership_type?: string } | null;
+    waba: { id?: string; name?: string; account_review_status?: string; business_verification_status?: string; country?: string; ownership_type?: string; owner_business_info?: { id?: string; name?: string } } | null;
+    fbAccount?: { id?: string; name?: string };
     errors: string[];
   }
   const [health, setHealth] = useState<WaHealth | null>(null);
@@ -68,6 +104,39 @@ export default function WhatsAppPage() {
     return map[tier] || tier;
   };
 
+  // A coexistence number keeps living in the WhatsApp Business App, so Meta answers
+  // NON_EXISTS for the Cloud API display-name review and NOT_VERIFIED for the Cloud
+  // API OTP even though the name and the number work. Show that as normal instead of
+  // as a problem.
+  const isCoexistence = wa?.connectionMethod === 'coexistence';
+  // A number that Meta reports as CONNECTED without a Cloud API OTP can only have been
+  // onboarded from the WhatsApp Business App, so numbers connected before the panel
+  // stored the method are recognised too.
+  const appManaged = (phoneStatus?: string, verify?: string) =>
+    isCoexistence || (phoneStatus === 'CONNECTED' && !!verify && verify !== 'VERIFIED');
+  const nameBadge = (status?: string, phoneStatus?: string, verify?: string) => {
+    if (status === 'APPROVED') return { text: 'Approved', variant: 'success' as const, hint: '' };
+    if (appManaged(phoneStatus, verify) && (!status || status === 'NON_EXISTS')) {
+      return {
+        text: 'In use (Business App)',
+        variant: 'success' as const,
+        hint: 'Name comes from the WhatsApp Business App — no Cloud API name review needed',
+      };
+    }
+    return { text: status || 'N/A', variant: 'warning' as const, hint: '' };
+  };
+  const verifyBadge = (verify?: string, phoneStatus?: string) => {
+    if (verify === 'VERIFIED') return { text: 'Verified', variant: 'success' as const, hint: '' };
+    if (appManaged(phoneStatus, verify)) {
+      return {
+        text: 'Verified in WhatsApp App',
+        variant: 'success' as const,
+        hint: 'Coexistence number: it was already verified inside the WhatsApp Business App',
+      };
+    }
+    return { text: verify || 'N/A', variant: 'warning' as const, hint: '' };
+  };
+
   const handleRefreshDetails = async () => {
     if (!currentWorkspace?._id) return;
     setRefreshing(true);
@@ -85,9 +154,9 @@ export default function WhatsAppPage() {
     setRefreshing(false);
   };
 
-  // Auto-refresh if display name or phone number is missing
+  // Auto-refresh if display name, phone number or Business Manager id is missing
   useEffect(() => {
-    if (wa?.isConnected && (!wa.displayName || !wa.phoneNumber) && currentWorkspace?._id) {
+    if (wa?.isConnected && (!wa.displayName || !wa.phoneNumber || !wa.businessId || !wa.nameStatus) && currentWorkspace?._id) {
       handleRefreshDetails();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -202,6 +271,22 @@ export default function WhatsAppPage() {
     } catch { toast.error('Failed'); } finally { setSubmitting(false); }
   };
 
+  // Coexistence numbers only receive their WhatsApp Business App contacts and chats
+  // after the panel asks Meta for the one-time sync.
+  const handleImportAppChats = async () => {
+    if (!currentWorkspace) return;
+    setImporting(true);
+    try {
+      const res = await workspaceApi.coexistenceSync(currentWorkspace._id);
+      toast.success((res.data as { message?: string }).message || 'Import started', { duration: 8000 });
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Import could not be started', { duration: 10000 });
+    } finally {
+      setImporting(false);
+    }
+  };
+
   // Launch WhatsApp Embedded Signup. coexistence=true onboards an existing
   // WhatsApp Business App number (usable on both the app and Cloud API).
   const launchSignup = (coexistence: boolean) => {
@@ -219,7 +304,9 @@ export default function WhatsAppPage() {
           wabaId: sessionInfoRef.current.wabaId,
           phoneNumberId: sessionInfoRef.current.phoneNumberId,
         }).then((res) => {
-          toast.success(coexistence ? 'WhatsApp Business App number connected!' : 'WhatsApp connected via Embedded Signup!');
+          const warning = (res.data as { warning?: string }).warning;
+          if (warning) toast.error(warning, { duration: 12000 });
+          else toast.success(coexistence ? 'WhatsApp Business App number connected!' : 'WhatsApp connected via Embedded Signup!');
           const updatedWs = res.data.data;
           if (updatedWs) useAuthStore.setState({ currentWorkspace: { ...currentWorkspace, whatsapp: { ...currentWorkspace?.whatsapp, isConnected: true, connectionMethod: coexistence ? 'coexistence' : 'embedded', ...updatedWs } } as typeof currentWorkspace });
           window.location.reload();
@@ -233,9 +320,12 @@ export default function WhatsAppPage() {
         override_default_response_type: true,
         extras: {
           setup: {},
-          // Coexistence requires the business-app onboarding flow + session logging (v3)
-          featureType: coexistence ? 'whatsapp_business_app_onboarding' : 'only_waba_sharing',
-          sessionInfoVersion: coexistence ? 3 : 2,
+          // Coexistence requires the business-app onboarding flow. The normal flow sends no
+          // featureType, so the client can also create a new WABA + number (only_waba_sharing
+          // limits them to sharing an existing WABA). v3 session info returns waba_id and
+          // phone_number_id reliably.
+          ...(coexistence ? { featureType: 'whatsapp_business_app_onboarding' } : {}),
+          sessionInfoVersion: 3,
         },
       });
     };
@@ -279,7 +369,15 @@ export default function WhatsAppPage() {
               <p className="text-sm text-amber-700">Display Name / Phone Number not available — your Access Token may have expired. Update your token or click Refresh.</p>
             </div>
           )}
-          <div className="flex justify-end mb-3">
+          <div className="flex justify-end gap-2 mb-3">
+            {wa.connectionMethod === 'coexistence' && (
+              <button onClick={handleImportAppChats} disabled={importing}
+                title="Ask WhatsApp to send the contacts and chat history from the WhatsApp Business App"
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition-colors">
+                <RefreshCw className={`w-3.5 h-3.5 ${importing ? 'animate-spin' : ''}`} />
+                {importing ? 'Starting import...' : 'Import App Chats & Contacts'}
+              </button>
+            )}
             <button onClick={handleRefreshDetails} disabled={refreshing}
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors">
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {refreshing ? 'Refreshing...' : 'Refresh Details'}
@@ -288,11 +386,32 @@ export default function WhatsAppPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-4 bg-gray-50 rounded-lg">
               <p className="text-xs text-gray-500">Display Name</p>
-              <p className="font-medium">{wa.displayName || '-'}</p>
+              <p className="font-medium flex items-center gap-2">
+                {wa.displayName || '-'}
+                {(wa.nameStatus || isCoexistence) && (
+                  <Badge variant={nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).variant}>
+                    {nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).text}
+                  </Badge>
+                )}
+              </p>
+              {nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).hint && (
+                <p className="text-[10px] text-gray-400 mt-0.5">{nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).hint}</p>
+              )}
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
               <p className="text-xs text-gray-500">Phone Number</p>
-              <p className="font-medium">{wa.phoneNumber || '-'}</p>
+              <p className="font-medium flex items-center gap-2">
+                {wa.phoneNumber || '-'}
+                {(wa.codeVerificationStatus || isCoexistence) && (
+                  <Badge variant={verifyBadge(wa.codeVerificationStatus, wa.phoneStatus).variant}>
+                    {verifyBadge(wa.codeVerificationStatus, wa.phoneStatus).text}
+                  </Badge>
+                )}
+                {wa.phoneStatus === 'CONNECTED' && <Badge variant="success">Connected</Badge>}
+              </p>
+              {verifyBadge(wa.codeVerificationStatus, wa.phoneStatus).hint && (
+                <p className="text-[10px] text-gray-400 mt-0.5">{verifyBadge(wa.codeVerificationStatus, wa.phoneStatus).hint}</p>
+              )}
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
               <p className="text-xs text-gray-500">WABA ID</p>
@@ -314,13 +433,16 @@ export default function WhatsAppPage() {
               </div>
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
-              <p className="text-xs text-gray-500">Business Account ID</p>
+              <p className="text-xs text-gray-500">Business Manager ID (BM)</p>
               <div className="flex items-center gap-2">
-                <p className="font-medium font-mono text-sm">{wa.businessAccountId || '-'}</p>
-                <button onClick={() => { navigator.clipboard.writeText(wa.businessAccountId || ''); toast.success('Copied'); }}>
-                  <Copy className="w-3 h-3 text-gray-400" />
-                </button>
+                <p className="font-medium font-mono text-sm">{wa.businessId || '-'}</p>
+                {wa.businessId ? (
+                  <button onClick={() => { navigator.clipboard.writeText(wa.businessId || ''); toast.success('Copied'); }}>
+                    <Copy className="w-3 h-3 text-gray-400" />
+                  </button>
+                ) : null}
               </div>
+              <p className="text-xs text-gray-400 mt-0.5">{wa.businessName || (wa.businessId ? '' : 'Click Refresh Details to fetch it from Meta')}</p>
             </div>
           </div>
         </Card>
@@ -372,13 +494,24 @@ export default function WhatsAppPage() {
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Phone Verification</p>
-                  <Badge variant={health.phone?.code_verification_status === 'VERIFIED' ? 'success' : 'warning'}>
-                    {health.phone?.code_verification_status || 'N/A'}
+                  <Badge variant={verifyBadge(health.phone?.code_verification_status, health.phone?.status).variant}>
+                    {verifyBadge(health.phone?.code_verification_status, health.phone?.status).text}
                   </Badge>
+                  {verifyBadge(health.phone?.code_verification_status, health.phone?.status).hint && (
+                    <p className="text-[10px] text-gray-400 mt-1">{verifyBadge(health.phone?.code_verification_status, health.phone?.status).hint}</p>
+                  )}
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Display Name Status</p>
-                  <Badge variant={health.phone?.name_status === 'APPROVED' ? 'success' : 'default'}>{health.phone?.name_status || 'N/A'}</Badge>
+                  <Badge variant={nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).variant}>
+                    {nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).text}
+                  </Badge>
+                  {health.phone?.verified_name && (
+                    <p className="text-[10px] text-gray-500 mt-1 truncate">{health.phone.verified_name}</p>
+                  )}
+                  {nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).hint && (
+                    <p className="text-[10px] text-gray-400 mt-0.5">{nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).hint}</p>
+                  )}
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Number Status</p>
@@ -398,8 +531,13 @@ export default function WhatsAppPage() {
                   <Badge variant={health.waba?.business_verification_status === 'verified' ? 'success' : 'default'}>{health.waba?.business_verification_status || 'N/A'}</Badge>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
-                  <p className="text-xs text-gray-500 mb-1">Platform</p>
-                  <p className="font-semibold text-sm">{health.phone?.platform_type || 'N/A'}</p>
+                  <p className="text-xs text-gray-500 mb-1">Connection Type</p>
+                  <p className="font-semibold text-sm">
+                    {appManaged(health.phone?.status, health.phone?.code_verification_status)
+                      ? 'WhatsApp Business App + Cloud API (Coexistence)'
+                      : 'Cloud API only'}
+                  </p>
+                  <p className="text-[10px] text-gray-400">Platform: {health.phone?.platform_type || 'N/A'}</p>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Country</p>
@@ -409,6 +547,35 @@ export default function WhatsAppPage() {
                   <p className="text-xs text-gray-500 mb-1">WABA Name</p>
                   <p className="font-semibold text-sm truncate">{health.waba?.name || 'N/A'}</p>
                 </div>
+                <div className="p-4 bg-gray-50 rounded-lg">
+                  <p className="text-xs text-gray-500 mb-1">Business Manager (owner)</p>
+                  <p className="font-semibold text-sm truncate">{health.waba?.owner_business_info?.name || 'N/A'}</p>
+                  {health.waba?.owner_business_info?.id && (
+                    <p className="text-[10px] text-gray-400">BM ID: {health.waba.owner_business_info.id}</p>
+                  )}
+                </div>
+                <div className="p-4 bg-gray-50 rounded-lg">
+                  <p className="text-xs text-gray-500 mb-1">Connected Facebook account</p>
+                  <p className="font-semibold text-sm truncate">{health.fbAccount?.name || 'N/A'}</p>
+                  {health.fbAccount?.id && <p className="text-[10px] text-gray-400">FB ID: {health.fbAccount.id}</p>}
+                </div>
+              </div>
+              {/* Direct links into Meta for the things the panel cannot change itself */}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {[
+                  { label: 'WhatsApp Manager', href: `https://business.facebook.com/wa/manage/home/?business_id=${health.waba?.owner_business_info?.id || ''}&waba_id=${wa.wabaId || ''}` },
+                  { label: 'Phone numbers', href: `https://business.facebook.com/wa/manage/phone-numbers/?business_id=${health.waba?.owner_business_info?.id || ''}&waba_id=${wa.wabaId || ''}` },
+                  { label: 'Message templates', href: `https://business.facebook.com/wa/manage/message-templates/?business_id=${health.waba?.owner_business_info?.id || ''}&waba_id=${wa.wabaId || ''}` },
+                  { label: 'Billing & payment method', href: `https://business.facebook.com/billing_hub/payment_settings?business_id=${health.waba?.owner_business_info?.id || ''}` },
+                  { label: 'WhatsApp usage & charges', href: `https://business.facebook.com/billing_hub/accounts/details/?asset_id=${wa.wabaId || ''}&business_id=${health.waba?.owner_business_info?.id || ''}` },
+                  { label: 'Business Manager settings', href: `https://business.facebook.com/settings/info?business_id=${health.waba?.owner_business_info?.id || ''}` },
+                  { label: 'Business verification', href: `https://business.facebook.com/settings/security?business_id=${health.waba?.owner_business_info?.id || ''}` },
+                ].map(l => (
+                  <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50">
+                    {l.label} <ExternalLink className="w-3 h-3 text-gray-400" />
+                  </a>
+                ))}
               </div>
               {health.errors.length > 0 && (
                 <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
@@ -519,15 +686,28 @@ export default function WhatsAppPage() {
                 <Card>
                   <h3 className="text-lg font-semibold mb-4">Embedded Signup</h3>
                   <p className="text-gray-500 text-sm mb-4">Connect your WhatsApp Business Account through Facebook. Click the button below — a Facebook popup will open where you can authorize access.</p>
-                  <Button loading={saving} onClick={() => launchSignup(false)}>Launch Facebook Signup</Button>
+                  <MetaSignupButton label="Login with Facebook" hint="Connect a new WhatsApp Business number" loading={saving} onClick={() => launchSignup(false)} />
                   <p className="text-xs text-gray-400 mt-3">A Facebook popup will open. Sign in with your Facebook account that has access to the WhatsApp Business Account you want to connect.</p>
 
                   {signupConfig.enableCoexistence && (
                     <div className="mt-6 pt-6 border-t border-gray-200">
-                      <h4 className="text-sm font-semibold text-gray-800 mb-1">Already using WhatsApp Business App?</h4>
-                      <p className="text-gray-500 text-sm mb-4">Connect a number that is currently running in the WhatsApp Business App. You can keep using it on your phone <strong>and</strong> the panel at the same time — chats stay in sync. No need to delete the number.</p>
-                      <Button variant="secondary" loading={saving} onClick={() => launchSignup(true)}>Connect WhatsApp Business App Number</Button>
-                      <p className="text-xs text-gray-400 mt-3">During signup, choose your existing WhatsApp Business App number and enter the verification code shown in the app.</p>
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                        <div className="flex items-start gap-2">
+                          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900">Already using WhatsApp Business App? <span className="ml-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Coexistence</span></h4>
+                            <p className="mt-1 text-sm text-gray-600">Keep using the number on your phone <strong>and</strong> on the panel at the same time — chats stay in sync and you do not have to delete the number.</p>
+                          </div>
+                        </div>
+                        <div className="mt-4">
+                          <MetaSignupButton tone="whatsapp" label="Connect WhatsApp Business App Number" hint="Coexistence via Facebook — keep using your phone" loading={saving} onClick={() => launchSignup(true)} />
+                        </div>
+                        <ol className="mt-4 space-y-1 text-xs text-gray-500">
+                          <li>1. In the Facebook popup, pick your business and the number that runs in the WhatsApp Business App.</li>
+                          <li>2. Enter the verification code shown inside the WhatsApp Business App on your phone.</li>
+                          <li>3. After connecting, your existing chats and contacts sync into the panel.</li>
+                        </ol>
+                      </div>
                     </div>
                   )}
                 </Card>
@@ -537,6 +717,29 @@ export default function WhatsAppPage() {
                 <Card>
                   <h3 className="text-lg font-semibold mb-4">Manual Configuration</h3>
                   <p className="text-gray-500 text-sm mb-4">Enter your WhatsApp Business API credentials from Meta Business Suite.</p>
+                  <div className="space-y-3 max-w-2xl mb-6">
+                    <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                      <p className="text-xs text-blue-600 font-medium mb-1">Callback URL</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium font-mono text-sm text-gray-900 break-all">{signupConfig.webhookUrl || '-'}</p>
+                        <button onClick={() => { navigator.clipboard.writeText(signupConfig.webhookUrl || ''); toast.success('Copied!'); }}
+                          className="shrink-0 p-1.5 bg-blue-100 hover:bg-blue-200 rounded transition-colors">
+                          <Copy className="w-3.5 h-3.5 text-blue-600" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                      <p className="text-xs text-blue-600 font-medium mb-1">Verify Token</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium font-mono text-sm text-gray-900 break-all">{signupConfig.webhookVerifyToken || '-'}</p>
+                        <button onClick={() => { navigator.clipboard.writeText(signupConfig.webhookVerifyToken || ''); toast.success('Copied!'); }}
+                          className="shrink-0 p-1.5 bg-blue-100 hover:bg-blue-200 rounded transition-colors">
+                          <Copy className="w-3.5 h-3.5 text-blue-600" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-500">You usually do not need to set this in the Meta Developer Portal — after you save the credentials below, the panel subscribes this webhook to your WABA automatically. Keep these handy only if you want to verify or set it manually (App Dashboard → WhatsApp → Configuration, field <strong>messages</strong>).</p>
+                  </div>
                   <div className="space-y-4 max-w-lg">
                     <Input label="WABA ID" value={manualForm.wabaId} onChange={(e) => setManualForm({ ...manualForm, wabaId: e.target.value })} placeholder="e.g. 3537291816411935" />
                     <Input label="Phone Number ID" value={manualForm.phoneNumberId} onChange={(e) => setManualForm({ ...manualForm, phoneNumberId: e.target.value })} />
