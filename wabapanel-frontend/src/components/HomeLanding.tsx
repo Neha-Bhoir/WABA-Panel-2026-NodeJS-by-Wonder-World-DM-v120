@@ -40,6 +40,15 @@ function CountUp({ end, suffix = '', decimals = 0, duration = 1800 }: { end: num
   return <span ref={ref}>{decimals ? val.toFixed(decimals) : Math.round(val).toLocaleString('en-IN')}{suffix}</span>;
 }
 
+// Stat values come from Site Settings as free text ("12000000+", "98.6%", "24/7").
+// Animate them when they start with a number, otherwise render as-is.
+function StatValue({ value }: { value: string }) {
+  const m = /^(\d+(?:\.\d+)?)(.*)$/.exec(String(value).trim());
+  if (!m) return <span>{value}</span>;
+  const decimals = (m[1].split('.')[1] || '').length;
+  return <CountUp end={parseFloat(m[1])} decimals={decimals} suffix={m[2]} />;
+}
+
 const TESTIMONIALS = [
   { name: 'Rajesh Sharma', role: 'Founder, StyleKart (E-Commerce)', initials: 'RS', color: 'from-violet-500 to-purple-600', text: 'Broadcasts + abandoned cart recovery alone paid for the panel in the first month. Our repeat orders on WhatsApp went up 3x.' },
   { name: 'Dr. Priya Mehta', role: 'Director, CityCare Clinic', initials: 'PM', color: 'from-fuchsia-500 to-pink-600', text: 'Appointment booking and reminders run completely on autopilot now. Patients love replying on WhatsApp instead of calling.' },
@@ -109,9 +118,9 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
           ? 'fixed top-0 left-0 w-full bg-gray-950/95 backdrop-blur-xl border-b border-gray-800 z-50 px-4 py-2.5'
           : 'fixed top-0 left-0 w-full bg-white/95 backdrop-blur-xl border-b border-gray-200/70 z-50 px-4 py-2.5'}>
         <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <Link href="/" className="flex-shrink-0">
+          <Link href="/" className="shrink-0">
             {logo ? <img src={logo} alt={biz.name} className="h-10 w-auto" /> : (
-              <div className="w-10 h-10 bg-gradient-to-br from-violet-600 to-purple-700 rounded-xl flex items-center justify-center">
+              <div className="w-10 h-10 bg-linear-to-br from-violet-600 to-purple-700 rounded-xl flex items-center justify-center">
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
             )}
@@ -130,7 +139,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
             <Link href="/auth/login" className={navDark
               ? 'px-4 py-2 text-sm font-bold text-gray-200 hover:text-white transition-all'
               : 'px-4 py-2 text-sm font-bold text-gray-900 hover:text-violet-700 transition-all'}>{c.nav.loginText}</Link>
-            <Link href="/auth/register" className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-lg shadow-md shadow-violet-200/40 hover:shadow-lg hover:shadow-violet-300/40 transition-all hover:-translate-y-0.5">{c.nav.registerText}</Link>
+            <Link href="/auth/register" className="px-4 py-2 text-sm font-bold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-lg shadow-md shadow-violet-200/40 hover:shadow-lg hover:shadow-violet-300/40 transition-all hover:-translate-y-0.5">{c.nav.registerText}</Link>
           </div>
 
           <button onClick={() => setMobileMenu(!mobileMenu)} className={navDark ? 'lg:hidden p-2 rounded-lg text-gray-200 hover:bg-gray-800' : 'lg:hidden p-2 rounded-lg hover:bg-gray-100'}>
@@ -145,7 +154,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
             ))}
             <div className="flex gap-2 pt-2">
               <Link href="/auth/login" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold border border-gray-200 rounded-lg">{c.nav.loginText}</Link>
-              <Link href="/auth/register" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-lg">{c.nav.registerText}</Link>
+              <Link href="/auth/register" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-lg">{c.nav.registerText}</Link>
             </div>
           </div>
         )}
@@ -155,7 +164,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
       {L.hero === 'split' ? (
       <section className="relative pt-32 md:pt-36 pb-16 px-4">
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 right-0 w-[500px] h-[500px] bg-gradient-to-br from-violet-200/40 to-purple-100/30 rounded-full blur-3xl" />
+          <div className="absolute top-20 right-0 w-[500px] h-[500px] bg-linear-to-br from-violet-200/40 to-purple-100/30 rounded-full blur-3xl" />
         </div>
         <div className="relative max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
           <div>
@@ -165,11 +174,11 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
             </div>
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-[1.1] tracking-tight mb-6">
               <span className="text-gray-900">{h.heroTitle} </span>
-              <span className="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 bg-clip-text text-transparent">{h.heroTitleHighlight}</span>
+              <span className="bg-linear-to-r from-violet-600 via-purple-600 to-fuchsia-600 bg-clip-text text-transparent">{h.heroTitleHighlight}</span>
             </h1>
             <p className="text-lg text-gray-500 mb-8 leading-relaxed">{h.heroSubtitle}</p>
             <div className="flex flex-col sm:flex-row items-start gap-4 mb-8">
-              <Link href="/auth/register" className="group px-8 py-4 text-base font-semibold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-2xl shadow-xl shadow-violet-200/60 hover:shadow-2xl transition-all hover:-translate-y-0.5 flex items-center gap-2">
+              <Link href="/auth/register" className="group px-8 py-4 text-base font-semibold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-2xl shadow-xl shadow-violet-200/60 hover:shadow-2xl transition-all hover:-translate-y-0.5 flex items-center gap-2">
                 {h.ctaPrimary} <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </Link>
               <a href="#features" className="px-8 py-4 text-base font-semibold text-gray-700 bg-white border border-gray-200 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center gap-2">
@@ -183,7 +192,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
             </div>
           </div>
           <div className="relative">
-            <div className="absolute -inset-4 bg-gradient-to-r from-violet-200/20 via-purple-200/20 to-fuchsia-200/20 rounded-[2rem] blur-xl" />
+            <div className="absolute -inset-4 bg-linear-to-r from-violet-200/20 via-purple-200/20 to-fuchsia-200/20 rounded-[2rem] blur-xl" />
             <div className="relative bg-white rounded-2xl border border-gray-200/80 shadow-2xl shadow-violet-100/50 overflow-hidden">
               <img src={h.heroImage} alt={`${biz.name} Dashboard`} className="w-full h-auto" />
             </div>
@@ -203,11 +212,11 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
           </div>
           <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold leading-[1.1] tracking-tight mb-6">
             <span className="text-white">{h.heroTitle} </span>
-            <span className="bg-gradient-to-r from-violet-400 via-purple-400 to-fuchsia-400 bg-clip-text text-transparent">{h.heroTitleHighlight}</span>
+            <span className="bg-linear-to-r from-violet-400 via-purple-400 to-fuchsia-400 bg-clip-text text-transparent">{h.heroTitleHighlight}</span>
           </h1>
           <p className="text-lg md:text-xl text-gray-400 max-w-3xl mx-auto mb-10 leading-relaxed">{h.heroSubtitle}</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-12">
-            <Link href="/auth/register" className="group w-full sm:w-auto px-8 py-4 text-base font-semibold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-2xl shadow-xl shadow-violet-900/40 hover:shadow-2xl transition-all hover:-translate-y-0.5 flex items-center justify-center gap-2">
+            <Link href="/auth/register" className="group w-full sm:w-auto px-8 py-4 text-base font-semibold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-2xl shadow-xl shadow-violet-900/40 hover:shadow-2xl transition-all hover:-translate-y-0.5 flex items-center justify-center gap-2">
               {h.ctaPrimary} <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </Link>
             <a href="#features" className="w-full sm:w-auto px-8 py-4 text-base font-semibold text-gray-200 bg-white/5 border border-gray-700 rounded-2xl hover:bg-white/10 transition-all flex items-center justify-center gap-2">
@@ -261,8 +270,8 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
         {/* Background gradient blobs + grid */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute inset-0 lp-grid-bg" />
-          <div className="lp-blob absolute top-20 left-1/4 w-[600px] h-[600px] bg-gradient-to-br from-violet-200/50 to-purple-100/40 rounded-full blur-3xl" />
-          <div className="lp-blob-2 absolute top-40 right-1/4 w-[400px] h-[400px] bg-gradient-to-br from-fuchsia-100/40 to-pink-100/30 rounded-full blur-3xl" />
+          <div className="lp-blob absolute top-20 left-1/4 w-[600px] h-[600px] bg-linear-to-br from-violet-200/50 to-purple-100/40 rounded-full blur-3xl" />
+          <div className="lp-blob-2 absolute top-40 right-1/4 w-[400px] h-[400px] bg-linear-to-br from-fuchsia-100/40 to-pink-100/30 rounded-full blur-3xl" />
         </div>
 
         <div className="relative max-w-5xl mx-auto text-center">
@@ -276,14 +285,14 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
           {/* Main Heading */}
           <h1 className="lp-hero-in-1 text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold leading-[1.1] tracking-tight mb-6">
             <span className="text-gray-900">{h.heroTitle} </span>
-            <span className="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 bg-clip-text text-transparent">{h.heroTitleHighlight}</span>
+            <span className="bg-linear-to-r from-violet-600 via-purple-600 to-fuchsia-600 bg-clip-text text-transparent">{h.heroTitleHighlight}</span>
           </h1>
 
           <p className="lp-hero-in-2 text-lg md:text-xl text-gray-500 max-w-3xl mx-auto mb-10 leading-relaxed">{h.heroSubtitle}</p>
 
           {/* CTA Buttons */}
           <div className="lp-hero-in-3 flex flex-col sm:flex-row items-center justify-center gap-4 mb-8">
-            <Link href="/auth/register" className="group w-full sm:w-auto px-8 py-4 text-base font-semibold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-2xl shadow-xl shadow-violet-200/60 hover:shadow-2xl hover:shadow-violet-300/60 transition-all duration-300 hover:-translate-y-0.5 flex items-center justify-center gap-2">
+            <Link href="/auth/register" className="group w-full sm:w-auto px-8 py-4 text-base font-semibold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-2xl shadow-xl shadow-violet-200/60 hover:shadow-2xl hover:shadow-violet-300/60 transition-all duration-300 hover:-translate-y-0.5 flex items-center justify-center gap-2">
               {h.ctaPrimary} <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </Link>
             <a href="#features" className="group w-full sm:w-auto px-8 py-4 text-base font-semibold text-gray-700 bg-white border border-gray-200 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-2">
@@ -307,7 +316,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
 
           {/* Dashboard Preview Image */}
           <div className="lp-hero-in-4 relative">
-            <div className="absolute -inset-4 bg-gradient-to-r from-violet-300/30 via-purple-300/30 to-fuchsia-300/30 rounded-[2rem] blur-2xl" />
+            <div className="absolute -inset-4 bg-linear-to-r from-violet-300/30 via-purple-300/30 to-fuchsia-300/30 rounded-[2rem] blur-2xl" />
             <div className="relative bg-white rounded-2xl border border-gray-200/80 shadow-2xl shadow-violet-200/60 overflow-hidden">
               <img src={h.heroImage} alt={`${biz.name} Dashboard`} className="w-full h-auto" />
             </div>
@@ -329,7 +338,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
       <section className="py-14 border-y border-gray-200/60 bg-white/50 overflow-hidden">
         <div className="max-w-6xl mx-auto px-4 text-center">
           <p className="text-sm font-medium text-gray-400 tracking-wide uppercase mb-8">{h.trustedByTitle}</p>
-          <div className="relative [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
+          <div className="relative mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
             <div className="lp-marquee flex w-max items-center gap-10 md:gap-16">
               {[...(h.trustedByLogos || []), ...(h.trustedByLogos || [])].map((b: string, i: number) => (
                 typeof b === 'string' && (b.startsWith('/') || b.startsWith('http')) ? (
@@ -349,18 +358,18 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
             <Reveal>
               <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">{h.automation.badge}</span>
-              <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-6">{h.automation.title} <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.automation.titleHighlight}</span></h2>
+              <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-6">{h.automation.title} <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.automation.titleHighlight}</span></h2>
               <ul className="space-y-4">
                 {(h.automation.points || []).map((item: string, i: number) => (
                   <li key={i} className="flex items-start gap-3">
-                    <div className="mt-1 w-5 h-5 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0"><Check className="w-3 h-3 text-violet-600" /></div>
+                    <div className="mt-1 w-5 h-5 rounded-full bg-violet-100 flex items-center justify-center shrink-0"><Check className="w-3 h-3 text-violet-600" /></div>
                     <span className="text-gray-600 leading-relaxed">{item}</span>
                   </li>
                 ))}
               </ul>
             </Reveal>
             <Reveal delay={120} className="relative">
-              <div className="absolute -inset-3 bg-gradient-to-br from-violet-100/40 to-purple-100/30 rounded-2xl blur-xl" />
+              <div className="absolute -inset-3 bg-linear-to-br from-violet-100/40 to-purple-100/30 rounded-2xl blur-xl" />
               <img src={h.automation.image} alt="Workflow Automation" className="relative rounded-2xl shadow-xl border border-gray-200/60 w-full hover:scale-[1.015] transition-transform duration-500" />
             </Reveal>
           </div>
@@ -368,20 +377,20 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
       </section>
 
       {/* ─── AI Chat Section (image + text) ─── */}
-      <section className="py-24 px-4 bg-gradient-to-b from-white to-violet-50/30">
+      <section className="py-24 px-4 bg-linear-to-b from-white to-violet-50/30">
         <div className="max-w-6xl mx-auto">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
             <Reveal delay={120} className="relative order-2 lg:order-1">
-              <div className="absolute -inset-3 bg-gradient-to-br from-purple-100/40 to-fuchsia-100/30 rounded-2xl blur-xl" />
+              <div className="absolute -inset-3 bg-linear-to-br from-purple-100/40 to-fuchsia-100/30 rounded-2xl blur-xl" />
               <img src={h.aiChat.image} alt="AI Chat Interface" className="relative rounded-2xl shadow-xl border border-gray-200/60 w-full hover:scale-[1.015] transition-transform duration-500" />
             </Reveal>
             <Reveal className="order-1 lg:order-2">
               <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">{h.aiChat.badge}</span>
-              <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-6">{h.aiChat.title} <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.aiChat.titleHighlight}</span></h2>
+              <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-6">{h.aiChat.title} <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.aiChat.titleHighlight}</span></h2>
               <ul className="space-y-4">
                 {(h.aiChat.points || []).map((item: string, i: number) => (
                   <li key={i} className="flex items-start gap-3">
-                    <div className="mt-1 w-5 h-5 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0"><Check className="w-3 h-3 text-violet-600" /></div>
+                    <div className="mt-1 w-5 h-5 rounded-full bg-violet-100 flex items-center justify-center shrink-0"><Check className="w-3 h-3 text-violet-600" /></div>
                     <span className="text-gray-600 leading-relaxed">{item}</span>
                   </li>
                 ))}
@@ -399,19 +408,19 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
         </div>
         <div className="relative max-w-6xl mx-auto">
           <Reveal className="text-center mb-14">
-            <span className="inline-flex items-center px-3 py-1 bg-white/5 border border-violet-500/30 text-violet-300 text-xs font-semibold rounded-full mb-4">Proven at scale</span>
-            <h2 className="text-3xl md:text-5xl font-extrabold text-white">Numbers that speak <span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">for themselves</span></h2>
+            <span className="inline-flex items-center px-3 py-1 bg-white/5 border border-violet-500/30 text-violet-300 text-xs font-semibold rounded-full mb-4">{h.stats?.badge || 'Proven at scale'}</span>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-white">{h.stats?.title || 'Numbers that speak'} <span className="bg-linear-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">{h.stats?.titleHighlight || 'for themselves'}</span></h2>
           </Reveal>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-            {[
-              { val: <CountUp end={12000000} suffix="+" />, label: 'Messages delivered', sub: 'across WhatsApp, FB & IG' },
-              { val: <CountUp end={500} suffix="+" />, label: 'Businesses onboard', sub: 'from 15+ industries' },
-              { val: <CountUp end={98.6} decimals={1} suffix="%" />, label: 'Delivery rate', sub: 'on official Cloud API' },
-              { val: <span>24/7</span>, label: 'AI answering', sub: 'chatbots never sleep' },
-            ].map((s, i) => (
+            {(h.stats?.items?.length ? h.stats.items : [
+              { value: '12000000+', label: 'Messages delivered', sub: 'across WhatsApp, FB & IG' },
+              { value: '500+', label: 'Businesses onboard', sub: 'from 15+ industries' },
+              { value: '98.6%', label: 'Delivery rate', sub: 'on official Cloud API' },
+              { value: '24/7', label: 'AI answering', sub: 'chatbots never sleep' },
+            ]).map((s: any, i: number) => (
               <Reveal key={i} delay={i * 100}>
                 <div className="h-full p-7 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-violet-500/40 hover:bg-white/[0.07] transition-all text-center">
-                  <p className="text-3xl md:text-4xl font-extrabold bg-gradient-to-r from-violet-300 to-fuchsia-300 bg-clip-text text-transparent mb-2">{s.val}</p>
+                  <p className="text-3xl md:text-4xl font-extrabold bg-linear-to-r from-violet-300 to-fuchsia-300 bg-clip-text text-transparent mb-2"><StatValue value={s.value} /></p>
                   <p className="text-sm font-bold text-white">{s.label}</p>
                   <p className="text-xs text-gray-400 mt-1">{s.sub}</p>
                 </div>
@@ -426,7 +435,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
         <div className="max-w-6xl mx-auto">
           <Reveal className="text-center mb-16">
             <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">{h.features.badge}</span>
-            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">{h.features.title}<br className="hidden md:block" /> <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.features.titleHighlight}</span></h2>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">{h.features.title}<br className="hidden md:block" /> <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.features.titleHighlight}</span></h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">{h.features.subtitle}</p>
           </Reveal>
 
@@ -434,7 +443,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {features.map((f: any, i: number) => (
               <div key={i} className="group flex items-start gap-4 p-6 bg-white rounded-2xl border border-gray-100 hover:border-violet-200 shadow-sm hover:shadow-lg transition-all">
-                <div className="w-12 h-12 flex-shrink-0 bg-gradient-to-br from-violet-100 to-purple-50 rounded-xl flex items-center justify-center text-violet-600 group-hover:from-violet-600 group-hover:to-purple-600 group-hover:text-white transition-all duration-300">
+                <div className="w-12 h-12 shrink-0 bg-linear-to-br from-violet-100 to-purple-50 rounded-xl flex items-center justify-center text-violet-600 group-hover:from-violet-600 group-hover:to-purple-600 group-hover:text-white transition-all duration-300">
                   {f.icon}
                 </div>
                 <div>
@@ -452,12 +461,12 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
               return (
                 <Reveal key={i} delay={(i % 4) * 80} className={spans[i % 8]}>
                   <div className={hero
-                    ? 'group h-full p-7 rounded-2xl bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-xl shadow-violet-200/60 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl relative overflow-hidden'
+                    ? 'group h-full p-7 rounded-2xl bg-linear-to-br from-violet-600 via-purple-600 to-fuchsia-600 text-white shadow-xl shadow-violet-200/60 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl relative overflow-hidden'
                     : 'group h-full p-7 bg-white rounded-2xl border border-gray-100 hover:border-violet-200 shadow-sm hover:shadow-xl hover:shadow-violet-100/50 transition-all duration-300 hover:-translate-y-1.5'}>
                     {hero && <div className="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none" />}
                     <div className={hero
                       ? 'w-12 h-12 bg-white/15 backdrop-blur rounded-xl flex items-center justify-center text-white mb-4 group-hover:scale-110 transition-transform duration-300'
-                      : 'w-12 h-12 bg-gradient-to-br from-violet-100 to-purple-50 rounded-xl flex items-center justify-center text-violet-600 mb-4 group-hover:from-violet-600 group-hover:to-purple-600 group-hover:text-white group-hover:scale-110 transition-all duration-300'}>
+                      : 'w-12 h-12 bg-linear-to-br from-violet-100 to-purple-50 rounded-xl flex items-center justify-center text-violet-600 mb-4 group-hover:from-violet-600 group-hover:to-purple-600 group-hover:text-white group-hover:scale-110 transition-all duration-300'}>
                       {f.icon}
                     </div>
                     <h3 className={hero ? 'text-lg font-bold mb-2' : 'text-base font-bold text-gray-900 mb-2'}>{f.title}</h3>
@@ -473,18 +482,18 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
       </section>
 
       {/* ─── How It Works ─── */}
-      <section className="py-24 px-4 bg-gradient-to-b from-violet-50/30 to-white">
+      <section className="py-24 px-4 bg-linear-to-b from-violet-50/30 to-white">
         <div className="max-w-5xl mx-auto">
           <Reveal className="text-center mb-16">
             <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">{h.steps.badge}</span>
-            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900">{h.steps.title} <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.steps.titleHighlight}</span></h2>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900">{h.steps.title} <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.steps.titleHighlight}</span></h2>
           </Reveal>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {(h.steps.items || []).map((s: any, i: number) => (
               <Reveal key={i} delay={i * 120}>
                 <div className="relative h-full p-8 bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-xl hover:shadow-violet-100/50 hover:-translate-y-1 transition-all duration-300 group">
-                  <span className="absolute -top-4 left-6 px-3 py-1 bg-gradient-to-r from-violet-600 to-purple-600 text-white text-xs font-bold rounded-lg shadow-lg shadow-violet-200 group-hover:scale-110 transition-transform">{s.step}</span>
+                  <span className="absolute -top-4 left-6 px-3 py-1 bg-linear-to-r from-violet-600 to-purple-600 text-white text-xs font-bold rounded-lg shadow-lg shadow-violet-200 group-hover:scale-110 transition-transform">{s.step}</span>
                   <h3 className="text-lg font-bold text-gray-900 mt-2 mb-2">{s.title}</h3>
                   <p className="text-sm text-gray-500 leading-relaxed">{s.desc}</p>
                 </div>
@@ -499,7 +508,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
         <div className="max-w-6xl mx-auto">
           <Reveal className="text-center mb-16">
             <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">Loved by businesses</span>
-            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">Don&apos;t take our word <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">for it</span></h2>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">Don&apos;t take our word <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">for it</span></h2>
             <p className="text-lg text-gray-500 max-w-2xl mx-auto">Real teams, real results — here&apos;s what they say.</p>
           </Reveal>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -510,7 +519,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
                   <div className="flex items-center gap-1 mb-4">{[0,1,2,3,4].map(j => <Star key={j} className="w-4 h-4 text-amber-400 fill-amber-400" />)}</div>
                   <p className="text-sm text-gray-600 leading-relaxed mb-6">“{t.text}”</p>
                   <div className="flex items-center gap-3">
-                    <div className={`w-11 h-11 rounded-full bg-gradient-to-br ${t.color} flex items-center justify-center text-white text-sm font-bold shadow-md`}>{t.initials}</div>
+                    <div className={`w-11 h-11 rounded-full bg-linear-to-br ${t.color} flex items-center justify-center text-white text-sm font-bold shadow-md`}>{t.initials}</div>
                     <div>
                       <p className="text-sm font-bold text-gray-900">{t.name}</p>
                       <p className="text-xs text-gray-400">{t.role}</p>
@@ -528,7 +537,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
         <div className="max-w-6xl mx-auto">
           <Reveal className="text-center mb-16">
             <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">{h.solutions.badge}</span>
-            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900">{h.solutions.title} <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.solutions.titleHighlight}</span></h2>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900">{h.solutions.title} <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.solutions.titleHighlight}</span></h2>
           </Reveal>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -539,7 +548,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
                   <ul className="space-y-2">
                     {(uc.items || []).map((item: string, j: number) => (
                       <li key={j} className="flex items-center gap-2 text-sm text-gray-500">
-                        <Check className="w-4 h-4 text-violet-500 flex-shrink-0" /> {item}
+                        <Check className="w-4 h-4 text-violet-500 shrink-0" /> {item}
                       </li>
                     ))}
                   </ul>
@@ -551,11 +560,11 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
       </section>
 
       {/* ─── Pricing ─── */}
-      <section id="pricing" className="py-24 px-4 bg-gradient-to-b from-violet-50/30 to-white">
+      <section id="pricing" className="py-24 px-4 bg-linear-to-b from-violet-50/30 to-white">
         <div className="max-w-6xl mx-auto">
           <Reveal className="text-center mb-12">
             <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">{h.pricing.badge}</span>
-            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">{h.pricing.title} <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.pricing.titleHighlight}</span> {h.pricing.titleAfter}</h2>
+            <h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">{h.pricing.title} <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">{h.pricing.titleHighlight}</span> {h.pricing.titleAfter}</h2>
             <p className="text-lg text-gray-500">{h.pricing.subtitle}</p>
 
             {/* Toggle */}
@@ -571,8 +580,8 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
               {plans.filter((p: any) => p.isActive !== false).slice(0, 4).map((plan: any, i: number, arr: any[]) => {
                 const pop = arr.some((p: any) => p.isPopular) ? !!plan.isPopular : i === 1;
                 return (
-                <div key={plan._id || i} className={`relative p-7 rounded-2xl border ${pop ? 'border-violet-300 bg-gradient-to-b from-violet-50 to-white shadow-xl shadow-violet-100/50 scale-[1.02]' : 'border-gray-200 bg-white shadow-sm'} transition-all duration-300 hover:shadow-xl hover:shadow-violet-100/50 hover:-translate-y-1`}>
-                  {pop && <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-gradient-to-r from-violet-600 to-purple-600 text-white text-xs font-bold rounded-full">{h.pricing.popularBadge}</span>}
+                <div key={plan._id || i} className={`relative p-7 rounded-2xl border ${pop ? 'border-violet-300 bg-linear-to-b from-violet-50 to-white shadow-xl shadow-violet-100/50 scale-[1.02]' : 'border-gray-200 bg-white shadow-sm'} transition-all duration-300 hover:shadow-xl hover:shadow-violet-100/50 hover:-translate-y-1`}>
+                  {pop && <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-linear-to-r from-violet-600 to-purple-600 text-white text-xs font-bold rounded-full">{h.pricing.popularBadge}</span>}
                   <h3 className="text-lg font-bold text-gray-900">{plan.name}</h3>
                   <p className="text-sm text-gray-400 mt-1 mb-4">{plan.description || 'Best for growing businesses'}</p>
                   <div className="mb-6">
@@ -582,13 +591,13 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
                       <div className="mt-2"><span className="inline-flex items-center px-2.5 py-0.5 bg-emerald-100 text-emerald-700 text-xs font-semibold rounded-full">{plan.trialDays}-day Free Trial</span></div>
                     )}
                   </div>
-                  <Link href="/auth/register" className={`block text-center py-3 rounded-xl font-semibold text-sm transition-all ${pop ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-lg shadow-violet-200/50 hover:shadow-xl' : 'bg-gray-100 text-gray-700 hover:bg-violet-50 hover:text-violet-700'}`}>
+                  <Link href="/auth/register" className={`block text-center py-3 rounded-xl font-semibold text-sm transition-all ${pop ? 'bg-linear-to-r from-violet-600 to-purple-600 text-white shadow-lg shadow-violet-200/50 hover:shadow-xl' : 'bg-gray-100 text-gray-700 hover:bg-violet-50 hover:text-violet-700'}`}>
                     {h.pricing.buttonText}
                   </Link>
                   {(plan.featureList?.length || plan.features) && (
                     <ul className="mt-6 space-y-2.5">
                       {(Array.isArray(plan.featureList) && plan.featureList.length ? plan.featureList : (Array.isArray(plan.features) ? plan.features : [])).map((f: string, j: number) => (
-                        <li key={j} className="flex items-start gap-2 text-sm text-gray-600"><Check className="w-4 h-4 text-violet-500 mt-0.5 flex-shrink-0" />{f}</li>
+                        <li key={j} className="flex items-start gap-2 text-sm text-gray-600"><Check className="w-4 h-4 text-violet-500 mt-0.5 shrink-0" />{f}</li>
                       ))}
                     </ul>
                   )}
@@ -629,7 +638,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
       {/* ─── CTA Section ─── */}
       <section className="py-20 px-4">
         <Reveal className="max-w-4xl mx-auto">
-        <div className="relative overflow-hidden bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 rounded-3xl p-10 md:p-16 text-center shadow-2xl shadow-violet-300/50">
+        <div className="relative overflow-hidden bg-linear-to-r from-violet-600 via-purple-600 to-fuchsia-600 rounded-3xl p-10 md:p-16 text-center shadow-2xl shadow-violet-300/50">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_50%,rgba(255,255,255,0.12),transparent)] pointer-events-none" />
           <div className="lp-blob absolute -top-16 -right-16 w-56 h-56 bg-white/10 rounded-full blur-2xl pointer-events-none" />
           <h2 className="relative text-3xl md:text-4xl font-extrabold text-white mb-4">{h.cta.title}</h2>
@@ -649,7 +658,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
             <div className="col-span-2 md:col-span-1">
               <Link href="/" className="flex items-center gap-2 mb-4">
                 {logo ? <img src={logo} alt={biz.name} className="h-7 w-auto" /> : (
-                  <div className="w-8 h-8 bg-gradient-to-br from-violet-600 to-purple-700 rounded-lg flex items-center justify-center"><MessageSquare className="w-4 h-4 text-white" /></div>
+                  <div className="w-8 h-8 bg-linear-to-br from-violet-600 to-purple-700 rounded-lg flex items-center justify-center"><MessageSquare className="w-4 h-4 text-white" /></div>
                 )}
               </Link>
               <p className="text-sm text-gray-400 leading-relaxed">{biz.tagline || c.footer.tagline}</p>
@@ -705,7 +714,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Chat on WhatsApp"
-          className="fixed bottom-5 right-5 z-[60] group flex items-center gap-2 rounded-full bg-[#25D366] text-white pl-3.5 pr-3.5 py-3.5 shadow-lg hover:shadow-2xl hover:pr-5 transition-all"
+          className="fixed bottom-5 right-5 z-60 group flex items-center gap-2 rounded-full bg-[#25D366] text-white pl-3.5 pr-3.5 py-3.5 shadow-lg hover:shadow-2xl hover:pr-5 transition-all"
         >
           <svg viewBox="0 0 24 24" className="w-7 h-7 fill-current shrink-0" aria-hidden="true">
             <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51l-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />

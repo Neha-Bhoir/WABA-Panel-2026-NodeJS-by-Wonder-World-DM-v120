@@ -94,7 +94,7 @@ export default function ToolsetPage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number *</label>
               <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)}
                 className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                placeholder="919782005500 (with country code, no +)" />
+                placeholder="919876543210 (with country code, no +)" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Pre-filled Message (optional)</label>

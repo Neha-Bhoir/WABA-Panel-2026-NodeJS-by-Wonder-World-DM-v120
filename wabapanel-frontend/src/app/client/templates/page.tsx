@@ -54,7 +54,7 @@ function CarouselStrip({ cards }: { cards: Array<{ mediaUrl?: string; mediaType?
       <p className="text-xs font-semibold text-gray-500 mb-2">Carousel cards (swipe) preview</p>
       <div className="flex gap-3 overflow-x-auto pb-2">
         {cards.map((c, i) => (
-          <div key={i} className="flex-shrink-0 w-44 bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+          <div key={i} className="shrink-0 w-44 bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
             {c.mediaUrl ? (
               c.mediaType === 'video'
                 ? <video src={c.mediaUrl} className="w-full h-28 object-cover bg-gray-100" muted />
@@ -64,7 +64,7 @@ function CarouselStrip({ cards }: { cards: Array<{ mediaUrl?: string; mediaType?
               <div className="w-full h-28 bg-gray-100 flex items-center justify-center text-xs text-gray-400">No media</div>
             )}
             <div className="p-2">
-              <p className="text-xs text-gray-800 whitespace-pre-wrap break-words">{c.body || <span className="text-gray-300">Card text...</span>}</p>
+              <p className="text-xs text-gray-800 whitespace-pre-wrap wrap-break-word">{c.body || <span className="text-gray-300">Card text...</span>}</p>
               {(c.buttons || []).filter(b => b.text).map((b, bi) => (
                 <div key={bi} className="mt-1.5 text-center text-[11px] font-medium text-sky-600 border-t border-gray-100 pt-1.5">{b.text}</div>
               ))}

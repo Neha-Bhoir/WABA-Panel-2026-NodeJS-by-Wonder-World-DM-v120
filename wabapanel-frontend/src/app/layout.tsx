@@ -5,6 +5,7 @@ import SeoHead from '@/components/SeoHead';
 import SiteTheme from '@/components/SiteTheme';
 import PwaProvider from '@/components/PwaProvider';
 import SiteContentProvider from '@/components/SiteContentProvider';
+import CustomCodeInjector from '@/components/CustomCodeInjector';
 import { DEFAULT_THEME } from '@/lib/siteTheme';
 import { publicJson } from '@/lib/serverSite';
 import './globals.css';
@@ -142,11 +143,13 @@ function buildJsonLd(site: string, orgName: string, brandName: string, desc: str
   };
 }
 
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  themeColor: '#059669',
-};
+// The installed app's status/title bar must use the panel's own brand colour,
+// not the shipped default green.
+export async function generateViewport(): Promise<Viewport> {
+  const brandRes = await publicJson('/public/branding');
+  const themeColor: string = brandRes?.data?.primaryColor || '#059669';
+  return { width: 'device-width', initialScale: 1, themeColor };
+}
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [brandRes, contentRes, settingsRes, themeRes] = await Promise.all([
@@ -159,6 +162,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const seo = contentRes?.data?.seo || {};
   const siteContent = contentRes?.success ? contentRes.data : null;
   const bizName: string = settingsRes?.data?.business?.name || '';
+  const customCode: string = settingsRes?.data?.customCode || '';
   const siteTheme = themeRes?.data ? { ...DEFAULT_THEME, ...themeRes.data } : null;
   const brandName: string = brand.name || 'WabaPanel';
   const orgName: string = seo.organizationName || brandName;
@@ -175,8 +179,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
         <SeoHead />
         <SiteTheme initial={siteTheme} />
-        <PwaProvider />
+        <PwaProvider apiBase={API_BASE} />
         <SiteContentProvider content={siteContent} bizName={bizName}>{children}</SiteContentProvider>
+        <CustomCodeInjector code={customCode} />
         <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
       </body>
     </html>

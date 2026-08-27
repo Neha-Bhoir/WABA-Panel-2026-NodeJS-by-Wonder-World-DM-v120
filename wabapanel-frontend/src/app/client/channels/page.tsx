@@ -16,6 +16,8 @@ export default function ChannelsPage() {
   const [metaChat, setMetaChat] = useState({ pageId: '', pageAccessToken: '', igAccountId: '', fbEnabled: false, igEnabled: false });
   const [telegram, setTelegram] = useState({ botToken: '', botUsername: '', enabled: false });
   const [emailCh, setEmailCh] = useState({ enabled: false, imapHost: '', imapPort: 993, smtpHost: '', smtpPort: 587, user: '', pass: '', fromName: '' });
+  const [emailStatus, setEmailStatus] = useState<{ lastPolledAt?: string; lastError?: string }>({});
+  const [emailSyncing, setEmailSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [qr, setQr] = useState<{ status: string; phone: string; qr: string | null; todayCap?: number; sentToday?: number; warmupDay?: number; warmupTotalDays?: number; customLimit?: number }>({ status: 'disconnected', phone: '', qr: null });
   const [tgp, setTgp] = useState<{ status: string; phone: string; username?: string; error?: string; qr?: string }>({ status: 'disconnected', phone: '' });
@@ -209,9 +211,28 @@ export default function ChannelsPage() {
       const tg = w?.telegram;
       if (tg) setTelegram({ botToken: tg.botToken || '', botUsername: tg.botUsername || '', enabled: !!tg.enabled });
       const ec = w?.emailChannel;
-      if (ec) setEmailCh({ enabled: !!ec.enabled, imapHost: ec.imapHost || '', imapPort: ec.imapPort || 993, smtpHost: ec.smtpHost || '', smtpPort: ec.smtpPort || 587, user: ec.user || '', pass: ec.pass || '', fromName: ec.fromName || '' });
+      if (ec) {
+        setEmailCh({ enabled: !!ec.enabled, imapHost: ec.imapHost || '', imapPort: ec.imapPort || 993, smtpHost: ec.smtpHost || '', smtpPort: ec.smtpPort || 587, user: ec.user || '', pass: ec.pass || '', fromName: ec.fromName || '' });
+        setEmailStatus({ lastPolledAt: ec.lastPolledAt, lastError: ec.lastError });
+      }
     }).catch(() => {});
   }, [currentWorkspace]);
+
+  const handleEmailSync = async () => {
+    if (!currentWorkspace) return;
+    setEmailSyncing(true);
+    try {
+      const res = await api.post(`/workspaces/${currentWorkspace._id}/email/sync`);
+      setEmailStatus({ lastPolledAt: res.data?.data?.lastPolledAt, lastError: '' });
+      toast.success('Email inbox synced');
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      const message = error.response?.data?.message || 'Email sync failed';
+      setEmailStatus((s) => ({ ...s, lastError: message }));
+      toast.error(message);
+    }
+    setEmailSyncing(false);
+  };
 
   const handleSave = async () => {
     if (!currentWorkspace) return;
@@ -590,6 +611,16 @@ export default function ChannelsPage() {
           <Input label="SMTP Port" type="number" value={String(emailCh.smtpPort)} onChange={(e) => setEmailCh({ ...emailCh, smtpPort: parseInt(e.target.value) || 587 })} />
           <Input label="Email Address" value={emailCh.user} onChange={(e) => setEmailCh({ ...emailCh, user: e.target.value })} placeholder="support@yourbusiness.com" />
           <Input label="Password / App Password" type="password" value={emailCh.pass} onChange={(e) => setEmailCh({ ...emailCh, pass: e.target.value })} />
+        </div>
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" loading={emailSyncing} onClick={handleEmailSync}>Sync now</Button>
+          {emailStatus.lastError ? (
+            <span className="text-xs text-red-600">Last sync failed: {emailStatus.lastError}</span>
+          ) : emailStatus.lastPolledAt ? (
+            <span className="text-xs text-emerald-600">Last synced {new Date(emailStatus.lastPolledAt).toLocaleString()}</span>
+          ) : (
+            <span className="text-xs text-gray-500">Not synced yet</span>
+          )}
         </div>
         <Input label="From Name (optional)" value={emailCh.fromName} onChange={(e) => setEmailCh({ ...emailCh, fromName: e.target.value })} placeholder="Your Business Support" />
         <div className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1">

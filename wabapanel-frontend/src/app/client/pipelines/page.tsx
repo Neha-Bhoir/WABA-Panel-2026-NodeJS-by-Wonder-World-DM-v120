@@ -342,7 +342,7 @@ export default function PipelinesPage() {
               </div>
             ))}
             <div className="flex gap-2 mt-2">
-              <Input value={newStage} onChange={(e) => setNewStage(e.target.value)} placeholder="New stage name" className="!flex-1" />
+              <Input value={newStage} onChange={(e) => setNewStage(e.target.value)} placeholder="New stage name" className="flex-1!" />
               <Button size="sm" onClick={addStage}>Add</Button>
             </div>
           </div>

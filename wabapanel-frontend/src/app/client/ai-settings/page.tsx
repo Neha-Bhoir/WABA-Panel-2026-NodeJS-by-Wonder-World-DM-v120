@@ -272,22 +272,22 @@ export default function AISettingsPage() {
                 </div>
                 <div className="p-3 rounded-lg bg-white border border-blue-200">
                   <p className="text-sm font-semibold text-blue-800 mb-1">🎤 Voice messages (speech) <span className="text-gray-400 font-normal">— optional</span></p>
-                  <p className="text-xs text-blue-700 mb-2">Deploy the models in Azure AI Foundry → Deployments, then paste the <b>deployment names</b> below. <b>Speech-to-text</b> (whisper / gpt-4o-transcribe) lets the AI <b>listen</b> to customer voice notes; <b>text-to-speech</b> (tts / gpt-4o-mini-tts) makes the AI <b>reply with a voice note</b> when the customer sent one. If they live in a different Azure resource, fill its endpoint &amp; key too (blank = reuse the chat ones). Images are read with the chat deployment above — no extra setup.</p>
+                  <p className="text-xs text-blue-700 mb-2">Easiest: create an <b>Azure AI Speech</b> resource and paste its endpoint (e.g. <code>https://centralindia.api.cognitive.microsoft.com/</code>) &amp; key below — no deployment needed. The AI then <b>listens</b> to customer voice notes and <b>replies with a voice note</b> (Hindi/English auto). Optionally put a neural voice name in the last box (e.g. <code>hi-IN-SwaraNeural</code>). Using Azure OpenAI instead? Paste your whisper / tts <b>deployment names</b> there. Images are read with the chat deployment above — no extra setup.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Speech-to-text Deployment</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Speech-to-text (Azure OpenAI only)</label>
                       <input type="text" value={settings.azureWhisperDeployment || ''} onChange={e => setSettings({ ...settings, azureWhisperDeployment: e.target.value })}
                         className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="e.g. whisper" />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Text-to-speech Deployment</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Voice / TTS deployment</label>
                       <input type="text" value={settings.azureTtsDeployment || ''} onChange={e => setSettings({ ...settings, azureTtsDeployment: e.target.value })}
-                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="e.g. tts or gpt-4o-mini-tts" />
+                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="e.g. hi-IN-SwaraNeural" />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Endpoint</label>
                       <input type="text" value={settings.azureWhisperEndpoint || ''} onChange={e => setSettings({ ...settings, azureWhisperEndpoint: e.target.value })}
-                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="blank = same as chat" />
+                        className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="https://centralindia.api.cognitive.microsoft.com/" />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">API Key</label>

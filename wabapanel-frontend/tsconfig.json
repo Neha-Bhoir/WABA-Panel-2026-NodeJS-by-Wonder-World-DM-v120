@@ -14,7 +14,7 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "preserve",
+    "jsx": "react-jsx",
     "incremental": true,
     "plugins": [
       {
@@ -26,7 +26,8 @@
       "@/*": [
         "./src/*"
       ]
-    }
+    },
+    "target": "ES2017"
   },
   "include": [
     "next-env.d.ts",
@@ -34,7 +35,14 @@
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next_build/types/**/*.ts",
-    ".next-build/types/**/*.ts"
+    ".next-build/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    ".next-app/types/**/*.ts",
+    ".next-app/dev/types/**/*.ts",
+    "_dist_com/types/**/*.ts",
+    "_dist_com/dev/types/**/*.ts",
+    "_dist_app/types/**/*.ts",
+    "_dist_app/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

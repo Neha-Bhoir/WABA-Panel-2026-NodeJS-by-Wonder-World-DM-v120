@@ -505,7 +505,7 @@ export default function CallProvider({ children }: { children: React.ReactNode }
       {children}
       <audio ref={audioElRef} autoPlay />
       {visible && (
-        <div className="fixed bottom-6 right-6 z-[100] w-80 bg-white rounded-2xl shadow-2xl border overflow-hidden">
+        <div className="fixed bottom-6 right-6 z-100 w-80 bg-white rounded-2xl shadow-2xl border overflow-hidden">
           <div className={`p-5 ${state.status === 'connected' ? 'bg-emerald-600' : state.status === 'failed' ? 'bg-red-500' : state.status === 'incoming' ? 'bg-indigo-600' : 'bg-gray-800'} text-white`}>
             <div className="flex items-center gap-3">
               <div className={`w-12 h-12 rounded-full bg-white/20 flex items-center justify-center ${state.status === 'incoming' ? 'animate-pulse' : ''}`}>

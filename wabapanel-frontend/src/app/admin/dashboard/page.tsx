@@ -18,7 +18,7 @@ const SectionTitle = ({ icon, title, accent }: { icon: React.ReactNode; title: s
   <div className="flex items-center gap-2.5 mt-2">
     <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${accent}`}>{icon}</div>
     <h2 className="text-base font-semibold text-gray-800">{title}</h2>
-    <div className="flex-1 h-px bg-gradient-to-r from-gray-200 to-transparent" />
+    <div className="flex-1 h-px bg-linear-to-r from-gray-200 to-transparent" />
   </div>
 );
 
@@ -161,7 +161,7 @@ export default function AdminDashboard() {
                       <p className="text-xs text-gray-600">{i.count > 1 ? i.plural : i.label}</p>
                     </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                  <ArrowRight className="w-4 h-4 text-amber-500 shrink-0" />
                 </Link>
               ))}
             </div>
@@ -170,7 +170,7 @@ export default function AdminDashboard() {
       })()}
 
       {/* Today at a Glance */}
-      <SectionTitle icon={<Clock className="w-4 h-4 text-white" />} title="Today at a Glance" accent="bg-gradient-to-br from-orange-400 to-amber-500" />
+      <SectionTitle icon={<Clock className="w-4 h-4 text-white" />} title="Today at a Glance" accent="bg-linear-to-br from-orange-400 to-amber-500" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <L href="/admin/vendors"><Card className="!p-4">
           <div className="flex items-center gap-3">
@@ -199,7 +199,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Platform Overview */}
-      <SectionTitle icon={<Activity className="w-4 h-4 text-white" />} title="Platform Overview" accent="bg-gradient-to-br from-emerald-500 to-teal-500" />
+      <SectionTitle icon={<Activity className="w-4 h-4 text-white" />} title="Platform Overview" accent="bg-linear-to-br from-emerald-500 to-teal-500" />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <L href="/admin/vendors"><StatCard title="Total Vendors" value={d?.users?.total || 0} icon={<Users className="w-6 h-6" />} color="emerald" /></L>
         <L href="/admin/vendors"><StatCard title="Active Vendors" value={d?.users?.active || 0} icon={<Users className="w-6 h-6" />} color="blue" /></L>
@@ -222,7 +222,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Action Needed */}
-      <SectionTitle icon={<AlertTriangle className="w-4 h-4 text-white" />} title="Action Needed" accent="bg-gradient-to-br from-red-500 to-rose-500" />
+      <SectionTitle icon={<AlertTriangle className="w-4 h-4 text-white" />} title="Action Needed" accent="bg-linear-to-br from-red-500 to-rose-500" />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card>
           <div className="flex items-center justify-between mb-3">
@@ -297,7 +297,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Charts */}
-      <SectionTitle icon={<BarChart3 className="w-4 h-4 text-white" />} title="Analytics & Trends" accent="bg-gradient-to-br from-purple-500 to-fuchsia-500" />
+      <SectionTitle icon={<BarChart3 className="w-4 h-4 text-white" />} title="Analytics & Trends" accent="bg-linear-to-br from-purple-500 to-fuchsia-500" />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Revenue Overview (Monthly)</h3>
@@ -407,7 +407,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Quick Tools */}
-      <SectionTitle icon={<TrendingUp className="w-4 h-4 text-white" />} title="Quick Actions" accent="bg-gradient-to-br from-rose-500 to-red-500" />
+      <SectionTitle icon={<TrendingUp className="w-4 h-4 text-white" />} title="Quick Actions" accent="bg-linear-to-br from-rose-500 to-red-500" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <L href="/admin/vendors"><Card className="!p-4">
           <div className="flex items-center gap-3">

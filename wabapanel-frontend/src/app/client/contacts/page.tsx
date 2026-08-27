@@ -181,8 +181,8 @@ export default function ContactsPage() {
   const handleDownloadTemplate = () => {
     const customCols = dataFields.map(f => f.name);
     const header = ['name', 'phone', 'email', 'tags', 'stage', 'segments', 'birthday', 'anniversary', ...customCols].join(',');
-    const row1 = ['Hari Soni', '919782005500', 'hari@example.com', 'VIP;Lead', 'Negotiation', 'Wholesale;Mumbai', '21-04-1995', '02-11-2018', ...customCols.map(() => '')].join(',');
-    const row2 = ['Manu Sharma', '919876543210', '', 'Customer', 'New', 'Retail', '', '', ...customCols.map(() => '')].join(',');
+    const row1 = ['Sample Name One', '910000000001', 'sample1@example.com', 'VIP;Lead', 'Negotiation', 'Wholesale;Mumbai', '21-04-1995', '02-11-2018', ...customCols.map(() => '')].join(',');
+    const row2 = ['Sample Name Two', '910000000002', 'sample2@example.com', 'Customer', 'New', 'Retail', '', '', ...customCols.map(() => '')].join(',');
     const csv = [header, row1, row2].join('\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

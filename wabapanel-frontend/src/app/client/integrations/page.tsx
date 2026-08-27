@@ -25,7 +25,9 @@ const integrationDefs: IntegrationDef[] = [
       { key: 'importFromSheet', label: 'New row in Sheet → WhatsApp (lead import)', type: 'select', placeholder: '',
         options: [{ value: '', label: 'Off — panel se Sheet me leads jayenge (default)' }, { value: 'on', label: 'On — Sheet me nayi row aane par lead banao + WhatsApp bhejo' }] }] },
   { id: 'shopify', name: 'Shopify', description: 'Sync orders and customers from Shopify', icon: 'S', category: 'ecommerce', color: '#7AB55C',
-    fields: [{ key: 'storeUrl', label: 'Store URL', type: 'text', placeholder: 'mystore.myshopify.com' }, { key: 'apiKey', label: 'Admin API Access Token', type: 'password', placeholder: 'shpat_...' }] },
+    fields: [{ key: 'storeUrl', label: 'Store URL', type: 'text', placeholder: 'mystore.myshopify.com' },
+      { key: 'apiKey', label: 'Admin API Access Token (optional)', type: 'password', placeholder: 'shpat_... — needed only for customer sync' },
+      { key: 'apiSecret', label: 'Custom App API Secret Key', type: 'password', placeholder: 'shpss_... — enough for order automations' }] },
   { id: 'woocommerce', name: 'WooCommerce', description: 'Connect your WooCommerce store', icon: 'WC', category: 'ecommerce', color: '#96588A',
     fields: [{ key: 'storeUrl', label: 'Store URL', type: 'text', placeholder: 'https://yourstore.com' }, { key: 'apiKey', label: 'Consumer Key', type: 'password', placeholder: 'ck_...' }, { key: 'apiSecret', label: 'Consumer Secret', type: 'password', placeholder: 'cs_...' }] },
   { id: 'hubspot', name: 'HubSpot', description: 'Sync contacts with HubSpot CRM', icon: 'HS', category: 'crm', color: '#FF7A59',
@@ -237,7 +239,7 @@ interface SetupTemplate { key: string; event: string; eventLabel: string; name: 
 interface SetupData { webhookUrl: string; verifyToken?: string; templates: SetupTemplate[]; automations: Record<string, { enabled: boolean; templateName: string }>; connected: boolean }
 
 export default function IntegrationsPage() {
-  const [connectedMap, setConnectedMap] = useState<Record<string, { connected: boolean; config: Record<string, string>; stats?: { totalSynced: number; lastSyncAt: string } }>>({});
+  const [connectedMap, setConnectedMap] = useState<Record<string, { connected: boolean; config: Record<string, string>; stats?: { totalSynced: number; lastSyncAt: string; lastError?: string } }>>({});
   const [loading, setLoading] = useState(true);
   const [filterCat, setFilterCat] = useState('all');
   const [search, setSearch] = useState('');
@@ -260,7 +262,7 @@ export default function IntegrationsPage() {
   useEffect(() => {
     integrationApi.list().then(r => {
       const map: Record<string, typeof connectedMap[string]> = {};
-      (r.data.data || []).forEach((i: { type: string; connected: boolean; config: Record<string, string>; stats?: { totalSynced: number; lastSyncAt: string } }) => {
+      (r.data.data || []).forEach((i: { type: string; connected: boolean; config: Record<string, string>; stats?: { totalSynced: number; lastSyncAt: string; lastError?: string } }) => {
         map[i.type] = { connected: i.connected, config: i.config, stats: i.stats };
       });
       setConnectedMap(map);
@@ -505,6 +507,9 @@ export default function IntegrationsPage() {
                   {conn.stats.totalSynced > 0 && <span>Synced: {conn.stats.totalSynced} </span>}
                   {conn.stats.lastSyncAt && <span>Last: {new Date(conn.stats.lastSyncAt).toLocaleDateString('en-IN')}</span>}
                 </div>
+              )}
+              {isConnected && conn?.stats?.lastError && (
+                <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mb-3 break-words">{conn.stats.lastError}</div>
               )}
               <div className="flex gap-2">
                 {isConnected ? (

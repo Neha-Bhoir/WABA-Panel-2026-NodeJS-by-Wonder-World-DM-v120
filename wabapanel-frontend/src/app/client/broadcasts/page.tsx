@@ -456,7 +456,7 @@ export default function BroadcastsPage() {
             );
           })()}
           <Select label="Audience" value={form.audienceType} onChange={(e) => setForm({ ...form, audienceType: e.target.value })}
-            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'combo', label: 'Filter — Tag + Segment + Stage (all must match)' }, { value: 'pipeline', label: 'By Sales Pipeline Stage' }, { value: 'crm_stage', label: 'By Lead Stage (Stage/Pipeline page)' }, { value: 'numbers', label: 'Numbers List / CSV (without saving contacts)' }]} />
+            options={[{ value: 'all', label: 'All Contacts' }, { value: 'segment', label: 'By Segment' }, { value: 'tag', label: 'By Tag' }, { value: 'combo', label: 'Filter — Tag + Segment + Stage (all must match)' }, { value: 'pipeline', label: 'By Sales Pipeline Stage' }, { value: 'numbers', label: 'Numbers List / CSV (without saving contacts)' }]} />
           {form.audienceType === 'pipeline' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Select label="Pipeline" value={form.pipeline} onChange={(e) => setForm({ ...form, pipeline: e.target.value, stage: '' })}

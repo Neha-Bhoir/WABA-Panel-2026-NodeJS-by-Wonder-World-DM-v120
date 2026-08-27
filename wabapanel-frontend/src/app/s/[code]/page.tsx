@@ -14,7 +14,7 @@ interface LinkData {
 }
 
 async function loadLink(code: string, hit: boolean): Promise<LinkData | null> {
-  const h = headers();
+  const h = await headers();
   const host = h.get('x-forwarded-host') || h.get('host') || '';
   const proto = h.get('x-forwarded-proto') || 'https';
   const base = API_BASE.startsWith('http') ? API_BASE : `${proto}://${host}${API_BASE}`;
@@ -35,8 +35,9 @@ async function loadLink(code: string, hit: boolean): Promise<LinkData | null> {
   }
 }
 
-export async function generateMetadata({ params }: { params: { code: string } }): Promise<Metadata> {
-  const link = await loadLink(params.code, false);
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
+  const { code } = await params;
+  const link = await loadLink(code, false);
   if (!link) return { title: 'Link not found' };
   return {
     title: link.title || 'Shared link',
@@ -56,8 +57,9 @@ export async function generateMetadata({ params }: { params: { code: string } })
   };
 }
 
-export default async function ShortLinkPage({ params }: { params: { code: string } }) {
-  const link = await loadLink(params.code, true);
+export default async function ShortLinkPage({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const link = await loadLink(code, true);
 
   if (!link) {
     return (

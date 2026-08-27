@@ -6,13 +6,13 @@ import {
   Search, Send, Paperclip, Smile, Reply,
   Sticker as StickerIcon,
   CheckCheck, Check, Clock, AlertCircle, Image as ImageIcon, FileText,
-  MessageSquare, X, UserPlus, Video, Mic, Phone, PhoneCall,
+  MessageSquare, X, UserPlus, Video, Mic, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing,
   Zap, LayoutTemplate, ClipboardList, Bot, Check as CheckIcon, PiggyBank, Plus,
   Download, Loader2, StickyNote, Trash2, Bell, Pencil, IndianRupee, Tag as TagIcon, Share2, Calendar, ShoppingBag, CheckSquare, Mail, GitBranch, MapPin, Pin,
 } from 'lucide-react';
 import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
 import useBranding from '@/lib/useBranding';
-import { conversationApi, teamApi, noteApi, paymentLinkApi, formApi, tagApi, contactApi, catalogApi, integrationApi, workspaceApi, waqrApi, pipelineApi, aiSettingsApi, crmApi } from '@/lib/api';
+import { conversationApi, teamApi, noteApi, paymentLinkApi, formApi, tagApi, contactApi, catalogApi, integrationApi, workspaceApi, waqrApi, pipelineApi, aiSettingsApi, crmApi, appointmentApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import Link from 'next/link';
 import api from '@/lib/api';
@@ -58,6 +58,21 @@ const SOURCE_FILTERS: [string, string][] = [
   ['import', 'Imported'],
   ['manual', 'Added manually'],
 ];
+
+interface CallEvent {
+  _id: string;
+  at: string;
+  direction: 'inbound' | 'outbound';
+  status: string;
+  duration: number;
+  disposition: string;
+  agentName: string;
+  recordingUrl: string;
+}
+
+type TimelineItem =
+  | { kind: 'msg'; at: string; msg: Message }
+  | { kind: 'call'; at: string; call: CallEvent };
 
 interface ChatTemplate {
   _id: string; name: string; category?: string; body: string; status?: string; language?: string;
@@ -497,6 +512,67 @@ function ChatPageInner() {
     ? messages.filter(m => (m.text || '').toLowerCase().includes(inChatQuery.trim().toLowerCase())).map(m => m._id)
     : [];
 
+  // Voice calls of this contact are shown inside the chat, in the same timeline as the messages.
+  const [callLog, setCallLog] = useState<CallEvent[]>([]);
+  useEffect(() => {
+    if (!selectedConv) { setCallLog([]); return; }
+    const phone = getContactPhone(selectedConv);
+    if (!phone) { setCallLog([]); return; }
+    let active = true;
+    crmApi.calls({ search: phone })
+      .then(r => {
+        if (!active) return;
+        const rows = (r.data.data || []) as Array<{
+          _id: string; direction?: string; status?: string; duration?: number; disposition?: string;
+          startTime?: string; createdAt: string; agent?: { name?: string } | null; recordingUrl?: string;
+        }>;
+        setCallLog(rows.map(c => ({
+          _id: String(c._id),
+          at: c.startTime || c.createdAt,
+          direction: c.direction === 'USER_INITIATED' ? 'inbound' : 'outbound',
+          status: c.status || '',
+          duration: c.duration || 0,
+          disposition: c.disposition || '',
+          agentName: c.agent?.name || '',
+          recordingUrl: c.recordingUrl || '',
+        })));
+      })
+      .catch(() => { if (active) setCallLog([]); });
+    return () => { active = false; };
+  }, [selectedConv]);
+
+  const timeline: TimelineItem[] = React.useMemo(() => {
+    const items: TimelineItem[] = messages.map(m => ({ kind: 'msg' as const, at: m.createdAt, msg: m }));
+    const first = messages.length ? new Date(messages[0].createdAt).getTime() : 0;
+    for (const c of callLog) {
+      // Older calls are skipped while the chat only has the recent pages loaded.
+      if (first && new Date(c.at).getTime() < first) continue;
+      items.push({ kind: 'call', at: c.at, call: c });
+    }
+    return items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  }, [messages, callLog]);
+
+  const renderCallEvent = (c: CallEvent) => {
+    const missed = ['failed', 'rejected', 'no_answer', 'terminated'].includes(c.status) || (!c.duration && c.status !== 'completed');
+    const label = c.direction === 'inbound'
+      ? (missed ? 'Missed call' : 'Incoming call')
+      : (missed ? 'Call not answered' : 'Outgoing call');
+    const dur = c.duration ? (c.duration >= 60 ? `${Math.floor(c.duration / 60)}m ${c.duration % 60}s` : `${c.duration}s`) : '';
+    return (
+      <div key={`call-${c._id}`} className="flex justify-center">
+        <div className={`inline-flex flex-wrap items-center justify-center gap-2 max-w-[90%] rounded-full px-3 py-1.5 text-xs shadow-sm ${missed ? 'bg-red-50 text-red-600' : 'bg-white text-gray-600'}`}>
+          {c.direction === 'inbound' ? <PhoneIncoming className="w-3.5 h-3.5" /> : <PhoneOutgoing className="w-3.5 h-3.5" />}
+          <span className="font-medium">{label}</span>
+          {dur && <span>· {dur}</span>}
+          {c.disposition && <span>· {c.disposition}</span>}
+          {c.agentName && <span>· {c.agentName}</span>}
+          <span className="text-gray-400">{new Date(c.at).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+          {c.recordingUrl && <a href={c.recordingUrl} target="_blank" rel="noreferrer" className="text-emerald-600 hover:underline">recording</a>}
+        </div>
+      </div>
+    );
+  };
+
   // Server-side search: the chat may only have recent pages loaded, so when a
   // query matches older (unloaded) history, load the full conversation once.
   useEffect(() => {
@@ -614,6 +690,8 @@ function ChatPageInner() {
   const [scheduleTime, setScheduleTime] = useState('');
   const [showCatalog, setShowCatalog] = useState(false);
   const [catalogProducts, setCatalogProducts] = useState<Array<{_id: string; name: string; price: number; image?: string; description?: string}>>([]);
+  const [productNote, setProductNote] = useState('Hi! Sharing this from our catalogue — details and ordering on the link below.');
+  const [productSending, setProductSending] = useState(false);
   const [newMsgTpl, setNewMsgTpl] = useState<ChatTemplate | null>(null);
   const [newMsgVars, setNewMsgVars] = useState<string[]>([]);
   const [fileAccept, setFileAccept] = useState('*/*');
@@ -775,6 +853,13 @@ function ChatPageInner() {
   const [paySuccessMsg, setPaySuccessMsg] = useState('');
   const [paySuccessFile, setPaySuccessFile] = useState('');
   const [payFailMsg, setPayFailMsg] = useState('');
+  const [apptOpen, setApptOpen] = useState(false);
+  const [apptTitle, setApptTitle] = useState('');
+  const [apptDate, setApptDate] = useState('');
+  const [apptTime, setApptTime] = useState('10:00');
+  const [apptDuration, setApptDuration] = useState(30);
+  const [apptNotes, setApptNotes] = useState('');
+  const [apptSaving, setApptSaving] = useState(false);
 
   const loadPayLinks = async (convId: string) => {
     try { const r = await paymentLinkApi.list(convId); setPayLinks(r.data.data || []); } catch { setPayLinks([]); }
@@ -856,6 +941,44 @@ function ChatPageInner() {
     if (!selectedConv) return;
     setNotesOpen(true);
     loadNotes(getContactId(selectedConv));
+  };
+
+  const openApptModal = () => {
+    if (!selectedConv) return;
+    const d = new Date(Date.now() + 86400000);
+    setApptTitle(`Meeting with ${getContactName(selectedConv)}`);
+    setApptDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    setApptTime('10:00');
+    setApptDuration(30);
+    setApptNotes('');
+    setApptOpen(true);
+  };
+
+  const handleBookAppointment = async () => {
+    if (!selectedConv || apptSaving) return;
+    if (!apptTitle.trim() || !apptDate || !apptTime) { toast.error('Title, date and time are required'); return; }
+    setApptSaving(true);
+    try {
+      const [h, m] = apptTime.split(':').map(Number);
+      const end = new Date(0, 0, 0, h, m + Math.max(5, apptDuration));
+      await appointmentApi.create({
+        title: apptTitle.trim(),
+        contact: getContactId(selectedConv),
+        contactName: getContactName(selectedConv),
+        contactPhone: getContactPhone(selectedConv),
+        date: apptDate,
+        startTime: apptTime,
+        endTime: `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`,
+        duration: apptDuration,
+        notes: apptNotes,
+      });
+      toast.success('Appointment booked');
+      setApptOpen(false);
+    } catch (e) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'Failed to book appointment');
+    }
+    setApptSaving(false);
   };
 
   const handleAddNote = async () => {
@@ -1736,14 +1859,20 @@ function ChatPageInner() {
     } catch { toast.error('Schedule failed'); }
   };
 
-  const handleSendProduct = async (product: {_id: string; name: string; price: number; description?: string}) => {
-    if (!selectedConv) return;
+  // Products are sent through the catalogue share endpoint so the customer also gets
+  // the catalogue link (and the product image) along with the intro message.
+  const handleSendProduct = async (product?: {_id: string}) => {
+    if (!selectedConv || productSending) return;
+    setProductSending(true);
     try {
-      const text = '*' + product.name + '*\nPrice: ' + sym() + product.price + (product.description ? '\n' + product.description : '');
-      await conversationApi.sendMessage(selectedConv._id, { type: 'text', text });
-      toast.success('Product sent');
+      await catalogApi.share({ contactId: getContactId(selectedConv), productId: product?._id, note: productNote.trim() });
+      toast.success(product ? 'Product sent with catalogue link' : 'Catalogue link sent');
       setShowCatalog(false);
-    } catch { toast.error('Send failed'); }
+    } catch (e) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'Send failed');
+    }
+    setProductSending(false);
   };
 
   const togglePin = async (conv: Conversation) => {
@@ -1803,6 +1932,8 @@ function ChatPageInner() {
   const isWaChat = selectedChannel === 'whatsapp';
   // Channels where free-form sends work (Pay / Preset / Invoice / Chat AI)
   const isMsgChat = ['whatsapp', 'whatsapp_qr', 'telegram', 'telegram_personal', 'facebook', 'instagram'].includes(selectedChannel);
+  // Website chats run the same AI auto-reply, so they get the per-chat AI switch too.
+  const canToggleChatAi = isMsgChat || selectedChannel === 'widget';
 
   const getConversationPreview = (conv: Conversation) => {
     const text = prettyMetaText(conv.lastMessage?.text || '');
@@ -1817,12 +1948,12 @@ function ChatPageInner() {
   };
 
   return (
-    <div className="flex h-[calc(100vh-7rem)] bg-white rounded-xl border border-gray-200 overflow-hidden">
+    <div className="flex h-[calc(100dvh-4rem)] md:h-[calc(100vh-7rem)] -m-4 md:m-0 bg-white rounded-none md:rounded-xl border-0 md:border border-gray-200 overflow-hidden">
       {/* Conversation List */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-gray-200 flex flex-col ${selectedConv ? 'hidden md:flex' : 'flex'}`}>
         <div className="p-4 border-b border-gray-200 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">{channelFilter === 'whatsapp' ? 'WhatsApp' : channelFilter === 'whatsapp_qr' ? 'WhatsApp QR' : channelFilter === 'instagram' ? 'Instagram' : channelFilter === 'facebook' ? 'Facebook' : channelFilter === 'telegram' ? 'Telegram Bot' : channelFilter === 'telegram_personal' ? 'Personal Telegram' : channelFilter === 'email' ? 'Email' : 'Conversations'}</h2>
+            <h2 className="text-lg font-semibold text-gray-900">{channelFilter === 'whatsapp' ? 'WhatsApp' : channelFilter === 'whatsapp_qr' ? 'WhatsApp QR' : channelFilter === 'instagram' ? 'Instagram' : channelFilter === 'facebook' ? 'Facebook' : channelFilter === 'telegram' ? 'Telegram Bot' : channelFilter === 'telegram_personal' ? 'Personal Telegram' : channelFilter === 'email' ? 'Email' : channelFilter === 'widget' ? 'Website Chat' : 'Conversations'}</h2>
             <div className="flex items-center gap-2">
               <span className="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
                 {Math.max(convTotal, conversations.length)}
@@ -1844,7 +1975,7 @@ function ChatPageInner() {
                   </div>
                 )}
               </div>
-              {channelFilter !== 'facebook' && channelFilter !== 'instagram' && (
+              {channelFilter !== 'facebook' && channelFilter !== 'instagram' && channelFilter !== 'widget' && (
               <button onClick={() => { if (channelFilter === 'email') { openEmailCompose('new'); } else if (channelFilter === 'whatsapp_qr') { setQrNewMsg(true); } else if (channelFilter === 'telegram' || channelFilter === 'telegram_personal') { setTgNewMsg(true); } else { setShowNewMsg(true); } }}
                 className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
                 title={channelFilter === 'email' ? 'Compose a new email' : 'Send a template to any number (no need to save the contact)'}>
@@ -2146,6 +2277,10 @@ function ChatPageInner() {
                   <span className="text-[9px] mt-0.5 font-medium">Pay</span>
                 </button>
                 )}
+                <button onClick={openApptModal} className="flex flex-col items-center justify-center px-2 py-1 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-all" title="Book an appointment for this contact">
+                  <Calendar className="w-4 h-4" />
+                  <span className="text-[9px] mt-0.5 font-medium">Appt</span>
+                </button>
                 <button onClick={handleOpenNotes} className="flex flex-col items-center justify-center px-2 py-1 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-all" title="Notes & reminders">
                   <StickyNote className="w-4 h-4" />
                   <span className="text-[9px] mt-0.5 font-medium">Notes</span>
@@ -2202,8 +2337,7 @@ function ChatPageInner() {
             </div>
             {/* Row 2: Action buttons bar */}
             <div className="px-4 pb-3 flex items-center gap-2 overflow-x-auto scrollbar-hide">
-              {isMsgChat && (
-              <>
+              {canToggleChatAi && (
               <button
                 onClick={() => handleToggleAI('chat')}
                 disabled={togglingAI}
@@ -2215,6 +2349,9 @@ function ChatPageInner() {
                 Chat AI
                 <span className={`text-[10px] font-bold ${chatAiOn ? 'text-emerald-600' : 'text-gray-400'}`}>{chatAiOn ? 'ON' : 'OFF'}</span>
               </button>
+              )}
+              {isMsgChat && (
+              <>
               {isWaChat && (
               <button
                 onClick={() => handleToggleAI('call')}
@@ -2435,7 +2572,9 @@ function ChatPageInner() {
                 )}
               </div>
             ) : (
-              messages.map((msg) => {
+              timeline.map((item) => {
+                if (item.kind === 'call') return renderCallEvent(item.call);
+                const msg = item.msg;
                 const isEmailMsg = (msg as { metadata?: { source?: string } }).metadata?.source === 'email'
                   || (selectedConv as unknown as { channel?: string } | null)?.channel === 'email';
                 return (
@@ -2817,6 +2956,13 @@ function ChatPageInner() {
               <h3 className="text-lg font-semibold text-gray-900">Send Product</h3>
               <button onClick={() => setShowCatalog(false)}><X className="w-5 h-5 text-gray-400" /></button>
             </div>
+            <textarea value={productNote} onChange={e => setProductNote(e.target.value)} rows={2}
+              placeholder="Message sent with the product link"
+              className="w-full px-3 py-2 mb-3 border rounded-lg text-sm resize-none" />
+            <button onClick={() => handleSendProduct()} disabled={productSending}
+              className="w-full mb-3 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm font-medium hover:bg-emerald-100 disabled:opacity-50">
+              Send full catalogue link
+            </button>
             {catalogProducts.length === 0 ? (
               <p className="text-sm text-gray-500 text-center py-8">No products in catalog. Add products in Catalogs page first.</p>
             ) : (
@@ -3178,6 +3324,34 @@ function ChatPageInner() {
                   ))}
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {apptOpen && selectedConv && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setApptOpen(false)}>
+          <div className="bg-white rounded-xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-gray-900 flex items-center gap-2"><Calendar className="w-4 h-4 text-emerald-600" /> Book appointment</h3>
+              <button onClick={() => setApptOpen(false)} className="p-1 hover:bg-gray-100 rounded"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-xs text-gray-500">{getContactName(selectedConv)} · {getContactPhone(selectedConv)}</p>
+            <input value={apptTitle} onChange={e => setApptTitle(e.target.value)} placeholder="Title"
+              className="w-full px-3 py-2 border rounded-lg text-sm" />
+            <div className="grid grid-cols-3 gap-2">
+              <input type="date" value={apptDate} onChange={e => setApptDate(e.target.value)} className="px-3 py-2 border rounded-lg text-sm" />
+              <input type="time" value={apptTime} onChange={e => setApptTime(e.target.value)} className="px-3 py-2 border rounded-lg text-sm" />
+              <select value={apptDuration} onChange={e => setApptDuration(Number(e.target.value))} className="px-2 py-2 border rounded-lg text-sm">
+                {[15, 30, 45, 60, 90, 120].map(d => <option key={d} value={d}>{d} min</option>)}
+              </select>
+            </div>
+            <textarea value={apptNotes} onChange={e => setApptNotes(e.target.value)} rows={2} placeholder="Notes (optional)"
+              className="w-full px-3 py-2 border rounded-lg text-sm resize-none" />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setApptOpen(false)} className="px-4 py-2 rounded-lg border text-sm text-gray-600">Cancel</button>
+              <button onClick={handleBookAppointment} disabled={apptSaving}
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm hover:bg-emerald-700 disabled:opacity-50">{apptSaving ? 'Booking…' : 'Book'}</button>
             </div>
           </div>
         </div>

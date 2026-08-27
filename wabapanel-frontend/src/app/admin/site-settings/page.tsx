@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Globe, Save, Link2, Mail, Palette, FileText, Plus, Trash2, Eye, BarChart3, Sparkles, MessageSquare } from 'lucide-react';
+import { Globe, Save, Link2, Mail, Palette, FileText, Plus, Trash2, Eye, BarChart3, Sparkles, MessageSquare, Code } from 'lucide-react';
 import ImageUploadInput from '@/components/ui/ImageUploadInput';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -19,7 +19,7 @@ const Field = ({ label, desc, children }: { label: string; desc?: string; childr
 );
 const ic = "w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-200 focus:border-violet-400 outline-none transition-all";
 const tc = ic + " resize-none";
-const bc = "flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-violet-600 to-purple-600 text-white rounded-lg text-sm font-medium hover:from-violet-700 hover:to-purple-700 disabled:opacity-50 transition-all";
+const bc = "flex items-center gap-2 px-5 py-2.5 bg-linear-to-r from-violet-600 to-purple-600 text-white rounded-lg text-sm font-medium hover:from-violet-700 hover:to-purple-700 disabled:opacity-50 transition-all";
 
 const prettyLabel = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase());
 
@@ -139,6 +139,8 @@ export default function SiteSettingsPage() {
           wwPhone: d.whatsappWidget?.phone || '',
           wwMessage: d.whatsappWidget?.message || '',
           wwGreeting: d.whatsappWidget?.greeting || '',
+          customCode: d.customCode?.code || '',
+          customCodeEnabled: d.customCode?.enabled !== false,
         });
       }
       if (lRes.success) setLanding(lRes.data || {});
@@ -239,6 +241,7 @@ export default function SiteSettingsPage() {
         <Tab active={tab === 'contact'} onClick={() => setTab('contact')} icon={<Mail className="w-4 h-4" />} label="Contact" />
         <Tab active={tab === 'social'} onClick={() => setTab('social')} icon={<Link2 className="w-4 h-4" />} label="Social Links" />
         <Tab active={tab === 'chatwidget'} onClick={() => setTab('chatwidget')} icon={<MessageSquare className="w-4 h-4" />} label="WhatsApp Widget" />
+        <Tab active={tab === 'customcode'} onClick={() => setTab('customcode')} icon={<Code className="w-4 h-4" />} label="Embed Code" />
         <Tab active={tab === 'seo'} onClick={() => setTab('seo')} icon={<BarChart3 className="w-4 h-4" />} label="SEO" />
         <Tab active={tab === 'pages'} onClick={() => setTab('pages')} icon={<FileText className="w-4 h-4" />} label="Pages" />
       </div>
@@ -340,10 +343,33 @@ export default function SiteSettingsPage() {
               <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${settings.wwEnabled ? 'translate-x-5' : 'translate-x-1'}`} />
             </button>
           </Field>
-          <Field label="WhatsApp Number" desc="With country code, digits only (no + or spaces). Example: 919782005500"><input type="text" value={settings.wwPhone || ''} onChange={e => setS('wwPhone', e.target.value)} className={ic} placeholder="919782005500" autoComplete="off" /></Field>
+          <Field label="WhatsApp Number" desc="With country code, digits only (no + or spaces). Example: 919876543210"><input type="text" value={settings.wwPhone || ''} onChange={e => setS('wwPhone', e.target.value)} className={ic} placeholder="919876543210" autoComplete="off" /></Field>
           <Field label="Pre-filled Message" desc="Text auto-filled in WhatsApp when a visitor opens the chat"><textarea rows={2} value={settings.wwMessage || ''} onChange={e => setS('wwMessage', e.target.value)} className={tc} placeholder="Hi! I have a question about WABA Panel." /></Field>
           <Field label="Button Label (optional)" desc="Small text shown next to the button when hovered"><input type="text" value={settings.wwGreeting || ''} onChange={e => setS('wwGreeting', e.target.value)} className={ic} placeholder="Need help? Chat with us" autoComplete="off" /></Field>
           <button onClick={() => saveSettings('whatsappWidget', { enabled: !!settings.wwEnabled, phone: settings.wwPhone, message: settings.wwMessage, greeting: settings.wwGreeting })} disabled={saving} className={bc}><Save className="w-4 h-4" />{saving ? 'Saving...' : 'Save Changes'}</button>
+        </div>
+      )}
+
+      {tab === 'customcode' && (
+        <div className="space-y-4 max-w-2xl">
+          <h3 className="font-semibold text-gray-800">Embed Code</h3>
+          <p className="text-sm text-gray-500 -mt-2">Paste any embed snippet here (your own Chat Widget code, analytics, pixels). It runs on every page of your public website.</p>
+          {/* A widget snippet pasted in SEO -> Custom Head Code keeps loading even
+              after this field is cleared, which looks like the save never worked. */}
+          {(content.seo?.customHeadCode || '').includes('__wabaWidget') && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              A chat widget snippet is also saved in <b>SEO &amp; Analytics → Custom Head Code</b>. Remove it there too, otherwise the widget keeps showing even when this Embed Code is empty or turned off.
+            </div>
+          )}
+          <Field label="Run embed code on website" desc="Turn the snippet on or off without deleting it">
+            <button type="button" onClick={() => setS('customCodeEnabled', !settings.customCodeEnabled)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${settings.customCodeEnabled ? 'bg-emerald-500' : 'bg-gray-300'}`}>
+              <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${settings.customCodeEnabled ? 'translate-x-5' : 'translate-x-1'}`} />
+            </button>
+          </Field>
+          <Field label="Code" desc="HTML / &lt;script&gt; snippets">
+            <textarea rows={10} value={settings.customCode || ''} onChange={e => setS('customCode', e.target.value)} className={tc + ' font-mono text-xs'} spellCheck={false} placeholder="&lt;script&gt;...&lt;/script&gt;" />
+          </Field>
+          <button onClick={() => saveSettings('customCode', { code: settings.customCode || '', enabled: !!settings.customCodeEnabled })} disabled={saving} className={bc}><Save className="w-4 h-4" />{saving ? 'Saving...' : 'Save Changes'}</button>
         </div>
       )}
 
@@ -463,7 +489,7 @@ export default function SiteSettingsPage() {
               </div>
               <textarea rows={4} placeholder="Page content (HTML supported)" value={pg.content || ''} onChange={e => { const n = [...pages]; n[i] = { ...n[i], content: e.target.value }; setPages(n); }} className={tc} />
               <div className="flex gap-2">
-                <button onClick={() => savePage(pg)} className="px-3 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 text-white rounded-lg text-xs font-medium">Save Page</button>
+                <button onClick={() => savePage(pg)} className="px-3 py-1.5 bg-linear-to-r from-violet-600 to-purple-600 text-white rounded-lg text-xs font-medium">Save Page</button>
                 <button onClick={() => deletePage(pg)} className="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-medium flex items-center gap-1"><Trash2 className="w-3 h-3" /> Delete</button>
                 {pg.slug && <a href={`/pages/${pg.slug}`} target="_blank" className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-medium flex items-center gap-1"><Eye className="w-3 h-3" /> View</a>}
               </div>

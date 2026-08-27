@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'https://waba-backend-6sug.onrender.com/api',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api',
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 });
@@ -408,7 +408,7 @@ export const catalogApi = {
   createProduct: (data: object) => api.post('/catalogs', data),
   updateProduct: (id: string, data: object) => api.put(`/catalogs/${id}`, data),
   deleteProduct: (id: string) => api.delete(`/catalogs/${id}`),
-  share: (data: { contactId: string; productId?: string }) => api.post('/catalogs/share', data),
+  share: (data: { contactId: string; productId?: string; note?: string }) => api.post('/catalogs/share', data),
   sync: () => api.post('/catalogs/sync', {}),
 };
 

@@ -31,11 +31,11 @@ export default function BlogPostPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-16">
           <Link href="/" className="flex items-center gap-2.5">
             {biz.logo ? <img src={biz.logo} alt={biz.name} className="h-8 w-auto" /> : (
-              <div className="w-9 h-9 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center"><MessageSquare className="w-5 h-5 text-white" /></div>
+              <div className="w-9 h-9 bg-linear-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center"><MessageSquare className="w-5 h-5 text-white" /></div>
             )}
             <span className="text-lg font-bold text-gray-900">{biz.name}</span>
           </Link>
-          <Link href="/auth/register" className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-sm font-semibold rounded-xl">Get Started</Link>
+          <Link href="/auth/register" className="px-4 py-2 bg-linear-to-r from-emerald-600 to-teal-600 text-white text-sm font-semibold rounded-xl">Get Started</Link>
         </div>
       </nav>
 
@@ -44,7 +44,7 @@ export default function BlogPostPage() {
           <Link href="/blog" className="inline-flex items-center gap-1 text-sm text-emerald-600 hover:text-emerald-700 mb-6"><ArrowLeft className="w-4 h-4" /> All Posts</Link>
 
           {post.coverImage && (
-            <div className="rounded-2xl overflow-hidden mb-8 aspect-[2/1]">
+            <div className="rounded-2xl overflow-hidden mb-8 aspect-2/1">
               <img src={post.coverImage} alt={post.title} className="w-full h-full object-cover" />
             </div>
           )}

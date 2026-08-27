@@ -64,6 +64,17 @@ export const DEFAULT_CONTENT: any = {
       "/assets/logos/logiflow.svg",
       "/assets/logos/cloudsy.svg"
     ],
+    "stats": {
+      "badge": "Proven at scale",
+      "title": "Numbers that speak",
+      "titleHighlight": "for themselves",
+      "items": [
+        { "value": "12000000+", "label": "Messages delivered", "sub": "across WhatsApp, FB & IG" },
+        { "value": "500+", "label": "Businesses onboard", "sub": "from 15+ industries" },
+        { "value": "98.6%", "label": "Delivery rate", "sub": "on official Cloud API" },
+        { "value": "24/7", "label": "AI answering", "sub": "chatbots never sleep" }
+      ]
+    },
     "automation": {
       "badge": "Automation",
       "title": "Workflows that adapt to",

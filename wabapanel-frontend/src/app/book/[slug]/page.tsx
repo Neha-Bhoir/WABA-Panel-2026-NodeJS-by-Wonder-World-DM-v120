@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import axios from 'axios';
 import { Calendar, Clock, ChevronLeft, ChevronRight, CheckCircle, User, Phone, Mail } from 'lucide-react';
+import useBranding from '@/lib/useBranding';
 
 interface Config {
   title: string;
@@ -24,6 +25,7 @@ const DOW = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 export default function PublicBookingPage() {
   const params = useParams();
   const slug = params.slug as string;
+  const brand = useBranding();
   const [config, setConfig] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -227,7 +229,7 @@ export default function PublicBookingPage() {
           </div>
         </div>
       </div>
-      <p className="text-center text-xs text-gray-400 mt-4">Powered by WABA Panel</p>
+      <p className="text-center text-xs text-gray-400 mt-4">Powered by {brand.name || config?.workspaceName || ''}</p>
     </div>
   );
 }

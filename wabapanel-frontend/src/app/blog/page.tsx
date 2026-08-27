@@ -41,7 +41,7 @@ export default function BlogPage() {
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
             {logo ? <img src={logo} alt={biz.name} className="h-10 w-auto" /> : (
-              <div className="w-9 h-9 bg-gradient-to-br from-violet-600 to-purple-700 rounded-xl flex items-center justify-center shadow-lg shadow-violet-200">
+              <div className="w-9 h-9 bg-linear-to-br from-violet-600 to-purple-700 rounded-xl flex items-center justify-center shadow-lg shadow-violet-200">
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
             )}
@@ -53,7 +53,7 @@ export default function BlogPage() {
           </div>
           <div className="hidden md:flex items-center gap-3">
             <Link href="/auth/login" className="px-4 py-2 text-sm font-bold text-gray-900 hover:text-violet-700 transition-all">{c.nav.loginText}</Link>
-            <Link href="/auth/register" className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-lg shadow-md shadow-violet-200/40 hover:shadow-lg transition-all hover:-translate-y-0.5">{c.nav.registerText}</Link>
+            <Link href="/auth/register" className="px-4 py-2 text-sm font-bold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-lg shadow-md shadow-violet-200/40 hover:shadow-lg transition-all hover:-translate-y-0.5">{c.nav.registerText}</Link>
           </div>
           <button onClick={() => setMobileMenu(!mobileMenu)} className="md:hidden p-2 rounded-lg hover:bg-gray-100">
             {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -66,7 +66,7 @@ export default function BlogPage() {
             ))}
             <div className="flex gap-2 pt-2">
               <Link href="/auth/login" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold border border-gray-200 rounded-xl">{c.nav.loginText}</Link>
-              <Link href="/auth/register" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-xl">{c.nav.registerText}</Link>
+              <Link href="/auth/register" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-xl">{c.nav.registerText}</Link>
             </div>
           </div>
         )}
@@ -75,11 +75,11 @@ export default function BlogPage() {
       {/* Header */}
       <section className="pt-32 md:pt-40 pb-12 px-4 relative">
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 left-1/4 w-[400px] h-[400px] bg-gradient-to-br from-violet-200/30 to-purple-100/20 rounded-full blur-3xl" />
+          <div className="absolute top-20 left-1/4 w-[400px] h-[400px] bg-linear-to-br from-violet-200/30 to-purple-100/20 rounded-full blur-3xl" />
         </div>
         <div className="relative max-w-6xl mx-auto">
           <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4">Blog</span>
-          <h1 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">Blog & <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">Resources</span></h1>
+          <h1 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">Blog & <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">Resources</span></h1>
           <p className="text-lg text-gray-500 max-w-2xl mb-8">Stay updated with the latest tips, guides, and news about WhatsApp Business API and growth strategies.</p>
           <div className="max-w-md">
             <div className="relative">
@@ -97,7 +97,7 @@ export default function BlogPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filtered.map(post => (
                 <Link key={post._id} href={`/blog/${post.slug}`} className="group rounded-2xl border border-gray-100 bg-white overflow-hidden hover:shadow-xl hover:border-violet-200 transition-all duration-300 hover:-translate-y-1">
-                  <div className="aspect-[16/9] bg-gradient-to-br from-violet-50 to-purple-50 flex items-center justify-center overflow-hidden">
+                  <div className="aspect-16/9 bg-linear-to-br from-violet-50 to-purple-50 flex items-center justify-center overflow-hidden">
                     {post.coverImage ? (
                       <img src={post.coverImage} alt={post.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     ) : (

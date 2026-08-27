@@ -147,7 +147,7 @@ const RAW: GSection[] = [
         'Yes. A question step captures the customer’s answer into a contact/data field for use later (segments, personalisation, CRM).' ] },
       { q: 'Can a flow hand off to a human?', a: [
         'Yes. Add an assign step to route the chat to an agent, optionally after conditions (e.g. VIP customer, or AI unsure).' ] },
-      { q: 'What is the Flow Builder vs Automation Flows?', a: [
+      { q: 'What is the Flow Builder vs Automations?', a: [
         'Both build automations; the visual Flow Builder is drag-and-drop for multi-step journeys, while simpler automations handle single triggers and actions.' ] },
     ],
   },

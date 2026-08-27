@@ -37,7 +37,7 @@ interface FlowNode {
   answerVar: string; waitTimeoutHours: number; nextTimeout: string; delaySeconds: number; delayUnit: string;
   condField: string; condVarName: string; condOp: string; condValue: string; nextTrue: string; nextFalse: string;
   productIds: string[];
-  actionType: string; actionTag: string; actionAgent: string; apptTitle: string; apptDaysAhead: number; apptTime: string;
+  actionType: string; actionTag: string; actionAgent: string; apptTitle: string; apptDaysAhead: number; apptDate: string; apptTime: string;
   apptDuration: number; apptDayEnd: string; apptMode: string;
   payAmount: number; payDesc: string; payMethod: string; payUpiId: string;
   text: string; mediaType: string; mediaUrl: string; caption: string;
@@ -157,7 +157,8 @@ const PALETTE: { group: string; items: PaletteItem[] }[] = [
   },
   {
     group: 'ENGAGE', items: [
-      { type: 'action', actionType: 'book_appointment', label: 'Book Appointment', icon: <Calendar className="w-3.5 h-3.5" /> },
+      { type: 'action', actionType: 'book_appointment', label: 'Book Meeting', icon: <Calendar className="w-3.5 h-3.5" /> },
+      { type: 'action', actionType: 'book_appointment_form', label: 'Book Appointment (form link)', icon: <ClipboardList className="w-3.5 h-3.5" /> },
       { type: 'action', actionType: 'send_payment', label: 'Payment Link', icon: <CreditCard className="w-3.5 h-3.5" /> },
     ],
   },
@@ -203,8 +204,10 @@ const newNode = (type: FlowNode['type'], x: number, y: number, actionType?: stri
   ctaText: '', ctaUrl: '', ctas: [], buttons: [{ title: '', next: '' }],
   listButtonText: '', rows: [{ title: '', description: '', next: '' }],
   templateName: '', templateLanguage: 'en', presetId: '', next: '', x, y,
-  actionType: 'book_appointment', actionTag: '', actionAgent: '', apptTitle: '', apptDaysAhead: 1, apptTime: '10:00',
-  apptDuration: 30, apptDayEnd: '18:00', apptMode: 'auto', productIds: [],
+  actionTag: '', actionAgent: '', apptTitle: '', apptDaysAhead: 1, apptDate: '', apptTime: '10:00',
+  apptDuration: 30, apptDayEnd: '18:00', productIds: [],
+  actionType: actionType === 'book_appointment_form' ? 'book_appointment' : (actionType || 'book_appointment'),
+  apptMode: actionType === 'book_appointment_form' ? 'form' : 'auto',
   payAmount: 0, payDesc: '', payMethod: 'razorpay', payUpiId: '',
   webhookUrl: '', webhookMethod: 'POST', webhookBody: '{"phone": "{phone_number}", "name": "{full_name}"}', webhookHeaders: [], apiSaveVars: [],
   answerVar: '', waitTimeoutHours: 0, nextTimeout: '', delaySeconds: 30, delayUnit: 'seconds',
@@ -219,7 +222,6 @@ const newNode = (type: FlowNode['type'], x: number, y: number, actionType?: stri
   followupText: '', followupInHours: 24, priority: 'normal', closeReason: '', dealValue: 0,
   gwTitle: '', gwStart: '', gwDuration: 30, gwTimezone: '', gwTemplateId: '', gwReplacements: '',
   gwFormId: '', gwMessage: '', gwSendLink: true, gwLabel: '',
-  ...(actionType ? { actionType } : {}),
 });
 
 export default function BotFlowBuilderPage() {
@@ -603,12 +605,12 @@ export default function BotFlowBuilderPage() {
   const OutPort = ({ c }: { c: ConnectFrom }) => {
     const count = outCount(c);
     return (
-      <span className="relative inline-flex flex-shrink-0">
+      <span className="relative inline-flex shrink-0">
         <button
           data-port={outPortKey(c)}
           onClick={(e) => { e.stopPropagation(); setConnectFrom(isConnecting(c) ? null : c); }}
           title="Click, then click the ● on the left of another card to connect. Click a connected card again to remove that connection. One button can connect to multiple cards."
-          className={`w-4 h-4 rounded-full border-2 flex-shrink-0 transition ${isConnecting(c) ? 'bg-amber-400 border-amber-500 animate-pulse' : 'bg-emerald-500 border-emerald-600 hover:scale-125'}`}
+          className={`w-4 h-4 rounded-full border-2 shrink-0 transition ${isConnecting(c) ? 'bg-amber-400 border-amber-500 animate-pulse' : 'bg-emerald-500 border-emerald-600 hover:scale-125'}`}
         />
         {count > 1 && <span className="absolute -top-2 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-bold flex items-center justify-center pointer-events-none">{count}</span>}
       </span>
@@ -786,7 +788,7 @@ export default function BotFlowBuilderPage() {
                 {n.type === 'products' && <p className="text-[11px] text-pink-500 font-medium">🛍 {(n.productIds || []).length} products list</p>}
                 {n.type === 'action' && (
                   <p className="text-[11px] text-indigo-500 font-medium">
-                    ⚡ {n.actionType === 'book_appointment' ? `Book appointment${n.apptTitle ? `: ${n.apptTitle}` : ''}`
+                    ⚡ {n.actionType === 'book_appointment' ? `Book meeting${n.apptTitle ? `: ${n.apptTitle}` : ''}`
                       : n.actionType === 'add_tag' ? `Add tag: ${tags.find(t => t._id === n.actionTag)?.name || ''}`
                       : n.actionType === 'assign_agent' ? `Assign: ${agents.find(a => a._id === n.actionAgent)?.name || ''}`
                       : n.actionType === 'unassign_agent' ? 'Unassign agent (back to unassigned)'
@@ -876,8 +878,7 @@ export default function BotFlowBuilderPage() {
             <div className="absolute left-[360px] top-[90px] w-[340px] bg-white border-2 border-dashed border-gray-200 rounded-2xl p-5 text-center">
               <span className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto"><Plus className="w-5 h-5" /></span>
               <p className="text-sm font-semibold text-gray-800 mt-3">Start building your flow</p>
-              <p className="text-xs text-gray-500 mt-1">Drag a component from the left panel, or add the first step here.</p>
-              <Button className="mt-3" variant="outline" onClick={() => addNode('text')} icon={<Plus className="w-4 h-4" />}>Add step</Button>
+              <p className="text-xs text-gray-500 mt-1">Pick a component from the left panel, or use &ldquo;Add step&rdquo; on the top bar.</p>
             </div>
           )}
         </div>
@@ -959,7 +960,7 @@ export default function BotFlowBuilderPage() {
               <>
                 <Select label="Action" value={editing.actionType} onChange={e => setEditing({ ...editing, actionType: e.target.value })}
                   options={[
-                    { value: 'book_appointment', label: 'Book Appointment' },
+                    { value: 'book_appointment', label: 'Book Meeting' },
                     { value: 'add_tag', label: 'Add Tag / Label to contact' },
                     { value: 'remove_tag', label: 'Remove Tag / Label from contact' },
                     { value: 'update_contact', label: 'Update contact field / variable' },
@@ -980,14 +981,18 @@ export default function BotFlowBuilderPage() {
                   ]} />
                 {editing.actionType === 'book_appointment' && (
                   <>
-                    <Input label="Appointment Title" value={editing.apptTitle} onChange={e => setEditing({ ...editing, apptTitle: e.target.value })} placeholder="e.g. Demo call" />
+                    <Input label="Meeting Title" value={editing.apptTitle} onChange={e => setEditing({ ...editing, apptTitle: e.target.value })} placeholder="e.g. Demo call" />
                     <Select label="Booking mode" value={editing.apptMode || 'auto'} onChange={e => setEditing({ ...editing, apptMode: e.target.value })}
                       options={[
                         { value: 'auto', label: 'Auto — next available slot is booked automatically' },
                         { value: 'choose', label: 'Customer picks — send a list of available slots' },
+                        { value: 'form', label: 'Send my appointment form — customer books on the booking page' },
                       ]} />
+                    {editing.apptMode === 'form' && (
+                      <p className="text-xs text-gray-500">Your workspace booking form is picked automatically (Appointments → Booking settings). The customer gets its link and chooses a slot there.</p>
+                    )}
                     <div className="grid grid-cols-2 gap-3">
-                      <Input label="Days from today" type="number" value={String(editing.apptDaysAhead)} onChange={e => setEditing({ ...editing, apptDaysAhead: Number(e.target.value) || 0 })} />
+                      <Input label="Meeting date (leave empty for the next free date)" type="date" value={editing.apptDate || ''} onChange={e => setEditing({ ...editing, apptDate: e.target.value })} />
                       <Select label="Duration" value={String(editing.apptDuration || 30)} onChange={e => setEditing({ ...editing, apptDuration: Number(e.target.value) })}
                         options={[{ value: '15', label: '15 min' }, { value: '30', label: '30 min' }, { value: '45', label: '45 min' }, { value: '60', label: '1 hour' }, { value: '90', label: '1.5 hour' }, { value: '120', label: '2 hour' }]} />
                     </div>
@@ -1563,7 +1568,7 @@ export default function BotFlowBuilderPage() {
       </Modal>
 
       {leavePrompt && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40" onClick={() => setLeavePrompt(null)}>
+        <div className="fixed inset-0 z-100 flex items-center justify-center bg-black/40" onClick={() => setLeavePrompt(null)}>
           <div className="bg-white rounded-2xl shadow-xl p-6 w-[380px] max-w-[92vw]" onClick={e => e.stopPropagation()}>
             <h3 className="text-base font-semibold text-gray-900">Unsaved changes</h3>
             <p className="text-sm text-gray-500 mt-1">Your changes have not been saved. What would you like to do?</p>

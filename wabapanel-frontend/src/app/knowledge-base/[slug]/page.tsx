@@ -37,11 +37,11 @@ export default function KnowledgeArticlePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-16">
           <Link href="/" className="flex items-center gap-2.5">
             {biz.logo ? <img src={biz.logo} alt={biz.name} className="h-8 w-auto" /> : (
-              <div className="w-9 h-9 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center"><MessageSquare className="w-5 h-5 text-white" /></div>
+              <div className="w-9 h-9 bg-linear-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center"><MessageSquare className="w-5 h-5 text-white" /></div>
             )}
             <span className="text-lg font-bold text-gray-900">{biz.name}</span>
           </Link>
-          <Link href="/auth/register" className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-sm font-semibold rounded-xl">Get Started</Link>
+          <Link href="/auth/register" className="px-4 py-2 bg-linear-to-r from-emerald-600 to-teal-600 text-white text-sm font-semibold rounded-xl">Get Started</Link>
         </div>
       </nav>
 
@@ -54,7 +54,7 @@ export default function KnowledgeArticlePage() {
               {article.category && <span className="px-3 py-1 bg-blue-50 text-blue-600 text-xs font-medium rounded-full capitalize mb-3 inline-block">{article.category}</span>}
               <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 leading-tight">{article.title}</h1>
             </div>
-            <button onClick={copyAll} className="flex-shrink-0 flex items-center gap-1.5 px-4 py-2 bg-gray-100 hover:bg-emerald-100 text-gray-600 hover:text-emerald-700 rounded-lg text-sm font-medium transition-colors" title="Copy all content">
+            <button onClick={copyAll} className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-gray-100 hover:bg-emerald-100 text-gray-600 hover:text-emerald-700 rounded-lg text-sm font-medium transition-colors" title="Copy all content">
               {copied ? <><Check className="w-4 h-4" /> Copied!</> : <><Copy className="w-4 h-4" /> Copy All</>}
             </button>
           </div>

@@ -1,7 +1,8 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { useCurrency, symbolFor } from '@/lib/currency';
-import { ShoppingCart, Eye, Package, Truck } from 'lucide-react';
+import { ShoppingCart, Eye, Package, Truck, MessageCircle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import Button from '@/components/ui/Button';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
@@ -15,7 +16,7 @@ interface ShippingAddress { name?: string; phone?: string; address?: string; cit
 interface Order {
   _id: string;
   orderNumber: string;
-  contact?: { name?: string; phone?: string };
+  contact?: { _id?: string; name?: string; phone?: string };
   items: OrderItem[];
   totalAmount: number;
   currency?: string;
@@ -35,6 +36,7 @@ const money = (p?: number, cur?: string) => `${symbolFor(cur)}${(p || 0).toLocal
 export default function OrdersPage() {
   useCurrency();
   const { currentWorkspace } = useAuthStore();
+  const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Order | null>(null);
@@ -51,6 +53,10 @@ export default function OrdersPage() {
   useEffect(() => { fetchOrders(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [currentWorkspace]);
 
   const openOrder = (o: Order) => { setSelected(o); setEditStatus(o.status); setEditPayment(o.paymentStatus); };
+
+  const openChat = (o: Order) => {
+    if (o.contact?._id) router.push(`/client/chat?contact=${o.contact._id}`);
+  };
 
   const save = async () => {
     if (!selected || saving) return;
@@ -83,7 +89,14 @@ export default function OrdersPage() {
     { key: 'status', title: 'Status', render: (o: Order) => <Badge variant={statusColor(o.status)}>{o.status}</Badge> },
     { key: 'payment', title: 'Payment', render: (o: Order) => <Badge variant={o.paymentStatus === 'paid' ? 'success' : o.paymentStatus === 'refunded' ? 'danger' : 'warning'}>{o.paymentStatus}</Badge> },
     { key: 'date', title: 'Date', render: (o: Order) => <span className="text-sm text-gray-500">{new Date(o.createdAt).toLocaleString()}</span> },
-    { key: 'actions', title: '', render: (o: Order) => <button onClick={() => openOrder(o)} className="p-1 hover:bg-gray-100 rounded"><Eye className="w-4 h-4 text-gray-400" /></button> },
+    { key: 'actions', title: '', render: (o: Order) => (
+      <div className="flex items-center gap-1">
+        <button onClick={() => openOrder(o)} className="p-1 hover:bg-gray-100 rounded" title="View order"><Eye className="w-4 h-4 text-gray-400" /></button>
+        {o.contact?._id && (
+          <button onClick={() => openChat(o)} className="p-1 hover:bg-emerald-50 rounded" title="Chat with customer"><MessageCircle className="w-4 h-4 text-emerald-600" /></button>
+        )}
+      </div>
+    ) },
   ];
 
   const addr = selected?.shippingAddress;
@@ -164,6 +177,9 @@ export default function OrdersPage() {
             <p className="text-[11px] text-gray-400">Status badalne par customer ko WhatsApp update jaata hai (agar order notifications ON hain).</p>
 
             <div className="flex justify-end gap-2">
+              {selected.contact?._id && (
+                <Button variant="secondary" icon={<MessageCircle className="w-4 h-4" />} onClick={() => openChat(selected)}>Chat</Button>
+              )}
               <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
               <Button onClick={save} disabled={saving || (editStatus === selected.status && editPayment === selected.paymentStatus)}>
                 {saving ? 'Saving...' : 'Update order'}

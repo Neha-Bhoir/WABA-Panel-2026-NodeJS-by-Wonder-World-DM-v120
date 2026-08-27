@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useCurrency, sym } from '@/lib/currency';
 import { useRouter } from 'next/navigation';
 import { crmApi, noteApi, tagApi, teamApi, contactApi, conversationApi } from '@/lib/api';
@@ -123,7 +123,6 @@ const LEAD_COLS: { k: string; label: string }[] = [
   { k: 'action', label: 'Action' },
   { k: 'reminder', label: 'Reminder' },
   { k: 'outcome', label: 'Follow-up Outcome' },
-  { k: 'comments', label: 'Comments' },
   { k: 'close', label: 'Close / Reopen' },
 ];
 // Reminder filter -> query params. Date modes are resolved in the user's own timezone.
@@ -195,9 +194,6 @@ export default function CallCenterPage() {
   const [remarkText, setRemarkText] = useState('');
   const [remarkSaving, setRemarkSaving] = useState(false);
   const [leadStats, setLeadStats] = useState<LeadStats | null>(null);
-  const [commentFor, setCommentFor] = useState<LeadRow | null>(null);
-  const [commentText, setCommentText] = useState('');
-  const [commentSaving, setCommentSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [leadTag, setLeadTag] = useState('');
   const [leadAgents, setLeadAgents] = useState<string[]>([]);
@@ -454,19 +450,6 @@ export default function CallCenterPage() {
     setCallSaving(false);
   };
 
-  const saveComment = async () => {
-    if (!commentFor) return;
-    setCommentSaving(true);
-    try {
-      await crmApi.updateLeadComment(commentFor.contact._id, commentText);
-      setLeads(prev => prev.map(l => l.contact._id === commentFor.contact._id
-        ? { ...l, contact: { ...l.contact, crmComment: commentText } } : l));
-      toast.success('Saved');
-      setCommentFor(null);
-    } catch { toast.error('Failed to save'); }
-    setCommentSaving(false);
-  };
-
   const saveRemark = async () => {
     if (!remarkFor) return;
     setRemarkSaving(true);
@@ -533,8 +516,9 @@ export default function CallCenterPage() {
   const setLeadStageFor = async (l: LeadRow, stageId: string | null) => {
     setStageSaving(true);
     try {
-      await crmApi.setLeadStage(l.contact._id, stageId);
-      const st = stageId ? stages.find(s => s._id === stageId) || null : null;
+      const r = await crmApi.setLeadStage(l.contact._id, stageId);
+      // Take the stage back from the server so its current colour is used, not a cached one.
+      const st: StageOpt | null = r.data?.data?.stage || (stageId ? stages.find(s => s._id === stageId) || null : null);
       setLeads(prev => prev.map(x => x.contact._id === l.contact._id ? { ...x, stage: st } : x));
       setStageEditFor(null);
       loadStats();
@@ -600,9 +584,10 @@ export default function CallCenterPage() {
     const next = has ? cur.filter(t => t._id !== tag._id) : [...cur, tag];
     setTagSaving(true);
     try {
-      await contactApi.update(l.contact._id, { tags: next.map(t => t._id) });
-      setLeads(prev => prev.map(x => x.contact._id === l.contact._id ? { ...x, contact: { ...x.contact, tags: next } } : x));
-      setTagEditFor(prev => prev ? { ...prev, contact: { ...prev.contact, tags: next } } : prev);
+      const r = await contactApi.update(l.contact._id, { tags: next.map(t => t._id) });
+      const saved: TagOpt[] = r.data?.data?.tags || next;
+      setLeads(prev => prev.map(x => x.contact._id === l.contact._id ? { ...x, contact: { ...x.contact, tags: saved } } : x));
+      setTagEditFor(prev => prev ? { ...prev, contact: { ...prev.contact, tags: saved } } : prev);
       toast.success('Labels updated');
     } catch { toast.error('Failed to update tags'); }
     setTagSaving(false);
@@ -825,7 +810,7 @@ export default function CallCenterPage() {
           all.push(...(r.data.data || []));
           if (p >= (r.data.pagination?.pages || 1)) break;
         }
-        const head = ['Name', 'Lead Received', 'Phone', 'Labels', 'Stage', 'Deal Value', 'Items', 'Agent', 'Message', 'Message At', 'Reminder', 'Reminder Note', 'Follow-up Outcome', 'Comments', 'Closed', 'Close Reason'];
+        const head = ['Name', 'Lead Received', 'Phone', 'Labels', 'Stage', 'Deal Value', 'Items', 'Agent', 'Message', 'Message At', 'Reminder', 'Reminder Note', 'Follow-up Outcome', 'Closed', 'Close Reason'];
         const lines = all.map(l => [
           l.contact.name || '', l.receivedAt ? fmtDate(l.receivedAt) : '', l.contact.phone || '',
           (l.contact.tags || []).map(t => t.name).join('; '),
@@ -833,7 +818,7 @@ export default function CallCenterPage() {
           l.sales ? String(l.sales.value) : '', l.sales ? String(l.sales.items) : '', l.agent?.name || '',
           (l.lastMessage.text || '').replace(/[\n,]/g, ' '), l.lastMessage.at ? fmtDate(l.lastMessage.at) : '',
           l.followUp?.at ? fmtDate(l.followUp.at) : '', (l.followUp?.text || '').replace(/[\n,]/g, ' '),
-          (l.followUp?.remark || '').replace(/[\n,]/g, ' '), (l.contact.crmComment || '').replace(/[\n,]/g, ' '),
+          (l.followUp?.remark || '').replace(/[\n,]/g, ' '),
           l.closed ? 'Yes' : 'No', l.closeReason || '',
         ].map(v => `"${v.replace(/"/g, '""')}"`).join(','));
         downloadCsv(head, lines, tab === 'closed' ? 'closed-leads' : 'leads');
@@ -863,7 +848,36 @@ export default function CallCenterPage() {
 
   // Columns are rendered in the user-defined order (drag/reorder in the Columns menu).
   // 'items' is not a standalone column — it modifies the 'value' cell — so it is excluded here.
-  const orderedCols = colOrder.filter(k => k !== 'items' && show(k));
+  const orderedCols = colOrder.filter(k => k !== 'items' && k !== 'comments' && show(k));
+  const expandedLead = leads.find(l => l.conversationId === expanded) || null;
+
+  // The horizontal scrollbar is mirrored above the sheet so it is reachable without scrolling to the bottom.
+  const topScrollRef = useRef<HTMLDivElement>(null);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [tableWidth, setTableWidth] = useState(0);
+  const syncing = useRef(false);
+  const onTopScroll = () => {
+    if (syncing.current || !tableScrollRef.current || !topScrollRef.current) return;
+    syncing.current = true;
+    tableScrollRef.current.scrollLeft = topScrollRef.current.scrollLeft;
+    syncing.current = false;
+  };
+  const onTableScroll = () => {
+    if (syncing.current || !tableScrollRef.current || !topScrollRef.current) return;
+    syncing.current = true;
+    topScrollRef.current.scrollLeft = tableScrollRef.current.scrollLeft;
+    syncing.current = false;
+  };
+  useEffect(() => {
+    const el = tableRef.current;
+    if (!el) return;
+    const update = () => setTableWidth(el.scrollWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [orderedCols.length, leads.length, tab]);
 
   const cycleSort = (key: string) => {
     if (leadSortBy !== key) { setLeadSortBy(key); setLeadSortDir('asc'); }
@@ -892,7 +906,6 @@ export default function CallCenterPage() {
       case 'action': return <th key={k} className="p-3">Action</th>;
       case 'reminder': return sortTh(k, 'reminder', 'Reminder');
       case 'outcome': return <th key={k} className="p-3">Follow-up Outcome</th>;
-      case 'comments': return <th key={k} className="p-3">Comments</th>;
       case 'close': return <th key={k} className="p-3">{tab === 'closed' ? 'Reopen' : 'Close'}</th>;
       default: return null;
     }
@@ -903,7 +916,7 @@ export default function CallCenterPage() {
       case 'contact': return <td key={k} className="p-3 font-medium text-gray-900 min-w-[140px]">
         <div className="inline-flex items-center gap-1.5">
           <ChevronDown className={`w-3.5 h-3.5 text-gray-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-          <span className="break-words">{l.contact.name || l.contact.phone}</span>
+          <span className="wrap-break-word">{l.contact.name || l.contact.phone}</span>
         </div>
       </td>;
       case 'received': return <td key={k} className="p-3 whitespace-nowrap text-xs text-gray-600">{l.receivedAt ? fmtDate(l.receivedAt) : '—'}</td>;
@@ -954,7 +967,7 @@ export default function CallCenterPage() {
         </div>
       </td>;
       case 'action': return <td key={k} className="p-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
-        <button onClick={() => setExpanded(x => x === l.conversationId ? null : l.conversationId)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100"><MessageCircle className="w-3.5 h-3.5" /> {isOpen ? 'Hide' : 'Reply'}</button>
+        <button onClick={() => setExpanded(l.conversationId)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100"><MessageCircle className="w-3.5 h-3.5" /> Reply</button>
       </td>;
       case 'reminder': return <td key={k} className="p-3 text-xs max-w-[180px]">
         {l.followUp && l.followUp.at ? (
@@ -973,15 +986,6 @@ export default function CallCenterPage() {
           </button>
         ) : (
           <button onClick={e => { e.stopPropagation(); setRemarkFor(l); setRemarkText(l.followUp?.remark || ''); }} className="px-2 py-0.5 rounded-md text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100">add…</button>
-        )}
-      </td>;
-      case 'comments': return <td key={k} className="p-3 text-xs max-w-[180px]">
-        {l.contact.crmComment ? (
-          <button onClick={e => { e.stopPropagation(); setCommentFor(l); setCommentText(l.contact.crmComment || ''); }} className="text-left text-gray-700">
-            <span className={cellClamp}>{l.contact.crmComment}</span>
-          </button>
-        ) : (
-          <button onClick={e => { e.stopPropagation(); setCommentFor(l); setCommentText(''); }} className="px-2 py-0.5 rounded-md text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100">add…</button>
         )}
       </td>;
       case 'close': return <td key={k} className="p-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
@@ -1237,8 +1241,12 @@ export default function CallCenterPage() {
       )}
 
       {tab !== 'calls' && (
-      <div className="bg-white rounded-xl border overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="bg-white rounded-xl border">
+        <div ref={topScrollRef} onScroll={onTopScroll} className="overflow-x-auto overflow-y-hidden">
+          <div style={{ width: tableWidth, height: 1 }} />
+        </div>
+        <div ref={tableScrollRef} onScroll={onTableScroll} className="overflow-x-auto">
+        <table ref={tableRef} className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500 border-b bg-gray-50">
               <th className="p-3 w-8">
@@ -1256,12 +1264,12 @@ export default function CallCenterPage() {
               <tr><td colSpan={visibleCols.length + 1} className="p-8 text-center text-gray-400">No leads found</td></tr>
             ) : leads.map(l => {
               const isOpen = expanded === l.conversationId;
-              const cellClamp = isOpen ? 'whitespace-pre-wrap break-words' : 'line-clamp-2';
+              const cellClamp = isOpen ? 'whitespace-pre-wrap wrap-break-word' : 'line-clamp-2';
               const _uncalled = !l.callStatus || l.callStatus === 'not_called';
               const _aged = _uncalled && l.receivedAt ? (Date.now() - new Date(l.receivedAt).getTime()) > 2 * 86400000 : false;
               return (
               <React.Fragment key={l.conversationId}>
-              <tr className={`align-top cursor-pointer transition-colors ${isOpen ? 'bg-emerald-50/50' : 'hover:bg-gray-50'} ${selectedLeads.has(l.conversationId) ? 'bg-emerald-50/60' : ''} ${_aged ? 'border-l-4 border-l-red-400' : ''}`} onClick={() => setExpanded(x => x === l.conversationId ? null : l.conversationId)}>
+              <tr className={`align-top transition-colors hover:bg-gray-50 ${selectedLeads.has(l.conversationId) ? 'bg-emerald-50/60' : ''} ${_aged ? 'border-l-4 border-l-red-400' : ''}`}>
                 <td className="p-3" onClick={e => e.stopPropagation()}>
                   <input type="checkbox" className="rounded text-emerald-600 focus:ring-emerald-500"
                     checked={selectedLeads.has(l.conversationId)}
@@ -1269,47 +1277,12 @@ export default function CallCenterPage() {
                 </td>
                 {orderedCols.map(k => renderTd(k, l, isOpen, cellClamp))}
               </tr>
-              {isOpen && (
-                <tr className="bg-gray-50">
-                  <td colSpan={visibleCols.length + 1} className="p-0">
-                    <div className="border-t border-emerald-100">
-                      <div className="flex items-center justify-between px-4 py-2 bg-white border-b">
-                        <span className="text-xs font-medium text-gray-600 inline-flex items-center gap-1.5"><MessageCircle className="w-4 h-4 text-emerald-600" /> Chat with {l.contact.name || l.contact.phone}</span>
-                        <button onClick={e => { e.stopPropagation(); router.push(`/client/chat?conv=${l.conversationId}`); }} className="text-xs text-gray-500 hover:text-emerald-700 inline-flex items-center gap-1">Open in Inbox <ExternalLink className="w-3.5 h-3.5" /></button>
-                      </div>
-                      <div className="max-h-80 overflow-y-auto px-4 py-3 space-y-2 bg-[#efe7dd]" onClick={e => e.stopPropagation()}>
-                        {chatLoading ? (
-                          <p className="text-xs text-gray-500 text-center py-6">Loading chat…</p>
-                        ) : chatMsgs.length === 0 ? (
-                          <p className="text-xs text-gray-500 text-center py-6">No messages yet.</p>
-                        ) : chatMsgs.map(m => {
-                          const out = m.direction === 'outbound';
-                          const body = m.text || m.media?.caption || (m.type !== 'text' ? `[${m.type}]` : '');
-                          return (
-                            <div key={m._id} className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-                              <div className={`max-w-[75%] rounded-lg px-3 py-1.5 text-sm shadow-sm ${out ? 'bg-emerald-100 text-gray-800' : 'bg-white text-gray-800'}`}>
-                                <div className="whitespace-pre-wrap break-words">{body}</div>
-                                <div className="text-[10px] text-gray-400 text-right mt-0.5">{m.createdAt ? new Date(m.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}{out && m.status ? ` · ${m.status}` : ''}</div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center gap-2 px-4 py-3 bg-white border-t" onClick={e => e.stopPropagation()}>
-                        <input value={replyText} onChange={e => setReplyText(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(l); } }}
-                          placeholder="Type a reply…" className="flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                        <button onClick={() => sendReply(l)} disabled={replySending || !replyText.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"><Send className="w-4 h-4" /> {replySending ? 'Sending…' : 'Send'}</button>
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              )}
               </React.Fragment>
               );
             })}
           </tbody>
         </table>
+        </div>
         <div className="flex items-center justify-between p-3 border-t text-xs text-gray-500">
           <span>{leadTotal} leads · page {leadPage} / {leadPages}</span>
           <div className="flex gap-2">
@@ -1387,6 +1360,42 @@ export default function CallCenterPage() {
         </div>
       </div>
       )}
+
+      <Modal isOpen={!!expandedLead} onClose={() => setExpanded(null)} guard={false} size="lg"
+        title={expandedLead ? `Chat — ${expandedLead.contact.name || expandedLead.contact.phone}` : ''}>
+        {expandedLead && (
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <button onClick={() => router.push(`/client/chat?conv=${expandedLead.conversationId}`)}
+                className="text-xs text-gray-500 hover:text-emerald-700 inline-flex items-center gap-1">Open in Inbox <ExternalLink className="w-3.5 h-3.5" /></button>
+            </div>
+            <div className="max-h-[60vh] overflow-y-auto px-3 py-3 space-y-2 bg-[#efe7dd] rounded-lg">
+              {chatLoading ? (
+                <p className="text-xs text-gray-500 text-center py-6">Loading chat…</p>
+              ) : chatMsgs.length === 0 ? (
+                <p className="text-xs text-gray-500 text-center py-6">No messages yet.</p>
+              ) : chatMsgs.map(m => {
+                const out = m.direction === 'outbound';
+                const body = m.text || m.media?.caption || (m.type !== 'text' ? `[${m.type}]` : '');
+                return (
+                  <div key={m._id} className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`max-w-[75%] rounded-lg px-3 py-1.5 text-sm shadow-sm ${out ? 'bg-emerald-100 text-gray-800' : 'bg-white text-gray-800'}`}>
+                      <div className="whitespace-pre-wrap wrap-break-word">{body}</div>
+                      <div className="text-[10px] text-gray-500 text-right mt-0.5">{m.createdAt ? new Date(m.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}{out && m.status ? ` · ${m.status}` : ''}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2">
+              <input value={replyText} onChange={e => setReplyText(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(expandedLead); } }}
+                placeholder="Type a reply…" className="flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              <button onClick={() => sendReply(expandedLead)} disabled={replySending || !replyText.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"><Send className="w-4 h-4" /> {replySending ? 'Sending…' : 'Send'}</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal isOpen={!!remarkFor} onClose={() => setRemarkFor(null)} size="sm"
         title={remarkFor ? `Follow-up Outcome — ${remarkFor.contact.name || remarkFor.contact.phone}` : ''}>
@@ -1502,20 +1511,6 @@ export default function CallCenterPage() {
             </div>
             <div className="flex justify-end">
               <Button variant="outline" size="sm" onClick={() => setTagEditFor(null)}>Done</Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      <Modal isOpen={!!commentFor} onClose={() => setCommentFor(null)} size="sm"
-        title={commentFor ? `Comments — ${commentFor.contact.name || commentFor.contact.phone}` : ''}>
-        {commentFor && (
-          <div className="space-y-3">
-            <textarea value={commentText} onChange={e => setCommentText(e.target.value)} rows={3} autoFocus
-              className="w-full border rounded-lg text-sm p-2 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Agent comments about this lead…" />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setCommentFor(null)}>Cancel</Button>
-              <Button size="sm" onClick={saveComment} loading={commentSaving}>Save</Button>
             </div>
           </div>
         )}
@@ -1641,7 +1636,7 @@ export default function CallCenterPage() {
               </div>
             ) : summaryData ? (
               <>
-                <div className="rounded-xl border p-3 bg-gradient-to-r from-violet-50 to-emerald-50">
+                <div className="rounded-xl border p-3 bg-linear-to-r from-violet-50 to-emerald-50">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-semibold text-gray-600">Lead Score — convert hone ka chance</span>
                     <span className={`text-lg font-bold ${((summaryData.score ?? 0) >= 70) ? 'text-emerald-600' : ((summaryData.score ?? 0) >= 40) ? 'text-amber-600' : 'text-gray-500'}`}>{summaryData.score ?? 0}%</span>

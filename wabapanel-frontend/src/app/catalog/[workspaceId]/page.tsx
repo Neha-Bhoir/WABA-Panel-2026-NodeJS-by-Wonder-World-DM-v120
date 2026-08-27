@@ -19,6 +19,7 @@ interface PublicProduct {
 
 interface PublicCatalog {
   name: string;
+  logo?: string;
   products: PublicProduct[];
   gateways?: string[];
   currency?: string;
@@ -154,9 +155,16 @@ export default function PublicCatalogPage() {
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
       <div className="bg-emerald-600 text-white py-8 px-4">
-        <div className="max-w-4xl mx-auto">
-          <h1 className="text-2xl font-bold">{data.name}</h1>
-          <p className="text-emerald-100 text-sm mt-1">{products.length} product(s)</p>
+        <div className="max-w-4xl mx-auto flex items-center gap-4">
+          {data.logo ? (
+            <span className="inline-flex items-center justify-center bg-white rounded-xl p-2 shrink-0">
+              <img src={data.logo} alt={data.name} className="h-12 w-auto max-w-[140px] object-contain" />
+            </span>
+          ) : null}
+          <div>
+            <h1 className="text-2xl font-bold">{data.name}</h1>
+            <p className="text-emerald-100 text-sm mt-1">{products.length} product(s)</p>
+          </div>
         </div>
       </div>
 

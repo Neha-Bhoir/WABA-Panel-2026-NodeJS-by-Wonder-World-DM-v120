@@ -17,13 +17,22 @@ interface ChatAppearanceSettings {
   showOnMobile: boolean;
   autoOpen: boolean;
   autoOpenDelay: number;
+  allowedDomains: string[];
+  botReply: boolean;
+  aiReply: boolean;
+  notifyWhatsapp: boolean;
+  notifyPhone: string;
+  notifyTemplate: string;
+  notifyError?: string;
 }
 
 const defaultSettings: ChatAppearanceSettings = {
   enabled: false, widgetColor: '#25D366', position: 'bottom-right',
   welcomeMessage: 'Hi! How can we help you today?', headerTitle: 'Chat with us',
   headerSubtitle: 'We typically reply within minutes', avatarUrl: '',
-  buttonText: '', buttonIcon: 'whatsapp', showOnMobile: true, autoOpen: false, autoOpenDelay: 5,
+  buttonText: '', buttonIcon: 'chat', showOnMobile: true, autoOpen: false, autoOpenDelay: 5, allowedDomains: [],
+  botReply: true, aiReply: true,
+  notifyWhatsapp: false, notifyPhone: '', notifyTemplate: '',
 };
 
 export default function ChatAppearancePage() {
@@ -75,7 +84,7 @@ export default function ChatAppearancePage() {
       <div className="page-hero flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Palette className="w-6 h-6 text-emerald-600" /> Chat Widget</h1>
-          <p className="text-sm text-gray-500 mt-1">Customize the WhatsApp chat widget for your website</p>
+          <p className="text-sm text-gray-500 mt-1">Live chat for your own website — visitors chat on the page itself and every message lands in your Inbox</p>
         </div>
         <div className="flex items-center gap-3">
           <button onClick={() => setSettings({ ...settings, enabled: !settings.enabled })}
@@ -131,8 +140,7 @@ export default function ChatAppearancePage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Button Icon</label>
-              <select value={settings.buttonIcon} onChange={e => setSettings({ ...settings, buttonIcon: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
-                <option value="whatsapp">WhatsApp</option>
+              <select value={settings.buttonIcon === 'whatsapp' ? 'chat' : settings.buttonIcon} onChange={e => setSettings({ ...settings, buttonIcon: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
                 <option value="chat">Chat Bubble</option>
                 <option value="message">Message</option>
               </select>
@@ -141,6 +149,46 @@ export default function ChatAppearancePage() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Auto-open Delay (sec)</label>
               <input type="number" value={settings.autoOpenDelay} onChange={e => setSettings({ ...settings, autoOpenDelay: parseInt(e.target.value) })} className="w-full px-3 py-2 border rounded-lg text-sm" min="1" max="60" />
             </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Allowed website domains</label>
+            <input type="text" value={settings.allowedDomains.join(', ')}
+              onChange={e => setSettings({ ...settings, allowedDomains: e.target.value.split(',').map(d => d.trim()).filter(Boolean) })}
+              className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="example.com, shop.example.com" />
+            <p className="text-xs text-gray-500 mt-1">Leave empty to allow every website. Subdomains are included automatically.</p>
+          </div>
+          <div className="rounded-lg border p-3 space-y-2">
+            <label className="flex items-center gap-3 cursor-pointer">
+              <input type="checkbox" checked={settings.aiReply}
+                onChange={e => setSettings({ ...settings, aiReply: e.target.checked })}
+                className="w-4 h-4 text-emerald-600 rounded" />
+              <span className="text-sm text-gray-700">AI auto-reply on website chats</span>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer">
+              <input type="checkbox" checked={settings.botReply}
+                onChange={e => setSettings({ ...settings, botReply: e.target.checked })}
+                className="w-4 h-4 text-emerald-600 rounded" />
+              <span className="text-sm text-gray-700">Bot flows, keywords &amp; welcome message on website chats</span>
+            </label>
+            <p className="text-xs text-gray-500">Turn these off to answer website visitors manually from the Website Chat Inbox. WhatsApp automations are not affected.</p>
+          </div>
+
+          <div className="rounded-lg border p-3 space-y-3">
+            <label className="flex items-center gap-3 cursor-pointer">
+              <input type="checkbox" checked={settings.notifyWhatsapp} onChange={e => setSettings({ ...settings, notifyWhatsapp: e.target.checked })} className="w-4 h-4 text-emerald-600 rounded" />
+              <span className="text-sm text-gray-700">Also send website chats to my WhatsApp</span>
+            </label>
+            {settings.notifyWhatsapp && (
+              <>
+                <input type="text" value={settings.notifyPhone} onChange={e => setSettings({ ...settings, notifyPhone: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Your own WhatsApp number with country code, e.g. 919999999999" />
+                <p className="text-xs text-gray-500">Use your personal or agent WhatsApp — not the API sender number, because WhatsApp cannot message itself.</p>
+                <input type="text" value={settings.notifyTemplate} onChange={e => setSettings({ ...settings, notifyTemplate: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Approved template name (optional, used after 24 hours)" />
+                <p className="text-xs text-gray-500">Visitors keep chatting on your website. Reply to the WhatsApp message and your answer appears in the visitor&apos;s widget — they never see WhatsApp.</p>
+                {settings.notifyError && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">{settings.notifyError}</p>}
+              </>
+            )}
           </div>
           <div className="space-y-2">
             <label className="flex items-center gap-3 p-3 rounded-lg border hover:bg-gray-50 cursor-pointer">

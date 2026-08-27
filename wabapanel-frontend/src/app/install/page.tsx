@@ -82,7 +82,7 @@ export default function InstallPage() {
   const steps = ['Welcome', 'Site', 'Admin', 'Finish'];
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 to-gray-100 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-emerald-50 to-gray-100 p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
         {/* Progress */}
         <div className="flex">

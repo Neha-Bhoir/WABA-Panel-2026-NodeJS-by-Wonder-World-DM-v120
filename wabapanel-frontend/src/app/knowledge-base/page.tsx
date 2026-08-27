@@ -80,7 +80,7 @@ export default function KnowledgeBasePage() {
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
             {logo ? <img src={logo} alt={biz.name} className="h-10 w-auto" /> : (
-              <div className="w-9 h-9 bg-gradient-to-br from-violet-600 to-purple-700 rounded-xl flex items-center justify-center shadow-lg shadow-violet-200">
+              <div className="w-9 h-9 bg-linear-to-br from-violet-600 to-purple-700 rounded-xl flex items-center justify-center shadow-lg shadow-violet-200">
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
             )}
@@ -92,7 +92,7 @@ export default function KnowledgeBasePage() {
           </div>
           <div className="hidden md:flex items-center gap-3">
             <Link href="/auth/login" className="px-4 py-2 text-sm font-bold text-gray-900 hover:text-violet-700 transition-all">{c.nav.loginText}</Link>
-            <Link href="/auth/register" className="px-4 py-2 text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-lg shadow-md shadow-violet-200/40 hover:shadow-lg transition-all hover:-translate-y-0.5">{c.nav.registerText}</Link>
+            <Link href="/auth/register" className="px-4 py-2 text-sm font-bold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-lg shadow-md shadow-violet-200/40 hover:shadow-lg transition-all hover:-translate-y-0.5">{c.nav.registerText}</Link>
           </div>
           <button onClick={() => setMobileMenu(!mobileMenu)} className="md:hidden p-2 rounded-lg hover:bg-gray-100">
             {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -105,7 +105,7 @@ export default function KnowledgeBasePage() {
             ))}
             <div className="flex gap-2 pt-2">
               <Link href="/auth/login" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold border border-gray-200 rounded-xl">{c.nav.loginText}</Link>
-              <Link href="/auth/register" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-violet-600 to-purple-600 rounded-xl">{c.nav.registerText}</Link>
+              <Link href="/auth/register" className="flex-1 text-center px-4 py-2.5 text-sm font-semibold text-white bg-linear-to-r from-violet-600 to-purple-600 rounded-xl">{c.nav.registerText}</Link>
             </div>
           </div>
         )}
@@ -114,11 +114,11 @@ export default function KnowledgeBasePage() {
       {/* Header */}
       <section className="pt-32 md:pt-40 pb-12 px-4 relative">
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-20 right-1/4 w-[400px] h-[400px] bg-gradient-to-br from-violet-200/30 to-purple-100/20 rounded-full blur-3xl" />
+          <div className="absolute top-20 right-1/4 w-[400px] h-[400px] bg-linear-to-br from-violet-200/30 to-purple-100/20 rounded-full blur-3xl" />
         </div>
         <div className="relative max-w-6xl mx-auto">
           <span className="inline-flex items-center px-3 py-1 bg-violet-100 text-violet-700 text-xs font-semibold rounded-full mb-4"><BookOpen className="w-3 h-3 mr-1" /> Knowledge Base</span>
-          <h1 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">Knowledge <span className="bg-gradient-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">Center</span></h1>
+          <h1 className="text-3xl md:text-5xl font-extrabold text-gray-900 mb-4">Knowledge <span className="bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">Center</span></h1>
           <p className="text-lg text-gray-500 max-w-2xl mb-8">Everything you need to know about our platform. Copy-paste ready content for AI training and documentation.</p>
           <div className="flex flex-col sm:flex-row gap-3 max-w-xl">
             <div className="relative flex-1">
@@ -138,7 +138,7 @@ export default function KnowledgeBasePage() {
       {/* AI Master Guide */}
       <section className="pb-8 px-4">
         <div className="max-w-6xl mx-auto">
-          <div className="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-6 md:p-8">
+          <div className="rounded-2xl border border-violet-200 bg-linear-to-br from-violet-50 to-white p-6 md:p-8">
             <div className="flex flex-col md:flex-row md:items-center gap-4 justify-between">
               <div className="flex-1">
                 <span className="inline-flex items-center px-2.5 py-1 bg-violet-600 text-white text-xs font-semibold rounded-full mb-2"><Sparkles className="w-3 h-3 mr-1" /> AI Master Guide</span>
@@ -198,7 +198,7 @@ export default function KnowledgeBasePage() {
               {filtered.map(article => (
                 <div key={article._id} className="group rounded-2xl border border-gray-100 bg-white p-6 hover:shadow-xl hover:border-violet-200 transition-all duration-300 hover:-translate-y-1 flex flex-col">
                   <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="w-10 h-10 bg-gradient-to-br from-violet-100 to-purple-50 rounded-xl flex items-center justify-center flex-shrink-0">
+                    <div className="w-10 h-10 bg-linear-to-br from-violet-100 to-purple-50 rounded-xl flex items-center justify-center shrink-0">
                       <BookOpen className="w-5 h-5 text-violet-600" />
                     </div>
                     <button onClick={() => handleCopy(article)} className="p-2 rounded-lg hover:bg-violet-50 transition-colors" title="Copy content">

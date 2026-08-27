@@ -403,7 +403,7 @@ export default function AutomationsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {automations.map((auto) => (
             <div key={auto._id} className="bg-white rounded-xl border p-5 hover:shadow-sm transition-shadow">
-                <input type="checkbox" checked={selectedIds.includes(auto._id)} onChange={() => toggleSelect(auto._id)} className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 mr-3 mt-1 flex-shrink-0 cursor-pointer" />
+                <input type="checkbox" checked={selectedIds.includes(auto._id)} onChange={() => toggleSelect(auto._id)} className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 mr-3 mt-1 shrink-0 cursor-pointer" />
               <div className="flex items-start justify-between mb-3">
                 <div>
                   <h3 className="font-semibold text-gray-900">{auto.name}</h3>

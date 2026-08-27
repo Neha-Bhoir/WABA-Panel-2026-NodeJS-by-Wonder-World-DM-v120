@@ -8,6 +8,7 @@ import Modal from '@/components/ui/Modal';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
 import { trackedLinkApi, tagApi } from '@/lib/api';
+import ShortLinksPage from '@/app/client/short-links/page';
 import toast from 'react-hot-toast';
 
 interface TrackedLink {
@@ -34,6 +35,7 @@ const SOURCES = [
 ];
 
 export default function TrackedLinksPage() {
+  const [tab, setTab] = useState<'qr' | 'short'>('qr');
   const [links, setLinks] = useState<TrackedLink[]>([]);
   const [tags, setTags] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,15 +122,28 @@ export default function TrackedLinksPage() {
             through them is tagged with that source in the inbox.
           </p>
         </div>
-        <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditLink(null); setForm({ title: '', phone: '', prefillText: 'Hi', leadSource: 'qr', tag: '' }); setShowModal(true); }}>Create Link</Button>
+        {tab === 'qr' && (
+          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditLink(null); setForm({ title: '', phone: '', prefillText: 'Hi', leadSource: 'qr', tag: '' }); setShowModal(true); }}>Create Link</Button>
+        )}
       </div>
 
-      <Table columns={columns} data={links} loading={loading} emptyText="No tracking links yet" />
+      <div className="flex gap-2 border-b border-gray-200 dark:border-gray-700">
+        {([['qr', 'Lead Source & QR'], ['short', 'Short Links']] as const).map(([k, label]) => (
+          <button key={k} type="button" onClick={() => setTab(k)}
+            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 ${tab === k ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'short'
+        ? <ShortLinksPage embedded />
+        : <Table columns={columns} data={links} loading={loading} emptyText="No tracking links yet" />}
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editLink ? 'Edit link' : 'Create tracking link'}>
         <div className="space-y-4">
           <Input label="Name (only you see this)" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Shop counter QR" />
-          <Input label="WhatsApp number (leave empty to use your connected number)" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="919782005500" />
+          <Input label="WhatsApp number (leave empty to use your connected number)" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="919876543210" />
           <Input label="Prefilled message" value={form.prefillText} onChange={e => setForm({ ...form, prefillText: e.target.value })} placeholder="Hi, I want details" />
           <p className="text-xs text-gray-500">
             A short code is added at the end of this message (for example <code>[a7k2m9]</code>). That code

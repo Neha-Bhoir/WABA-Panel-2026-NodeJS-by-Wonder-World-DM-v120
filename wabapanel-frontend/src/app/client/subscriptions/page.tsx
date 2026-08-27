@@ -295,7 +295,7 @@ export default function SubscriptionsPage() {
       {pendingPayments.length > 0 && (
         <Card className="bg-amber-50 border border-amber-200">
           <div className="flex items-start gap-3">
-            <Clock className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+            <Clock className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
             <div>
               <p className="text-sm font-semibold text-amber-800">Payment approval pending</p>
               {pendingPayments.map(p => (
@@ -405,13 +405,13 @@ export default function SubscriptionsPage() {
               <div className="space-y-3 mb-6">
                 {Object.entries(plan.limits || {}).map(([key, val]) => (
                   <div key={key} className="flex items-center gap-2 text-sm">
-                    <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0" />
                     <span className="text-gray-600">{val === -1 ? 'Unlimited' : val} {key.replace(/([A-Z])/g, ' $1').trim()}</span>
                   </div>
                 ))}
                 {plan.features && Object.entries(plan.features as unknown as Record<string, boolean>).filter(([, v]) => v).map(([key]) => (
                   <div key={key} className="flex items-center gap-2 text-sm">
-                    <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0" />
                     <span className="text-gray-600">{key.replace(/([A-Z])/g, ' $1').trim()}</span>
                   </div>
                 ))}

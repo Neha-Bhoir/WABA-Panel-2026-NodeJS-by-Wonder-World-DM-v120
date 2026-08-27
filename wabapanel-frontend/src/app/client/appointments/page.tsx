@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Edit, Calendar, Clock, User, Phone, MapPin, CheckCircle, XCircle, AlertTriangle, MessageCircle, RefreshCw, Ban, List, ChevronLeft, ChevronRight, Settings, Copy, Check } from 'lucide-react';
+import { Plus, Trash2, Edit, Calendar, Clock, User, Phone, MapPin, CheckCircle, XCircle, AlertTriangle, MessageCircle, Bell, RefreshCw, Ban, List, ChevronLeft, ChevronRight, Settings, Copy, Check } from 'lucide-react';
 import { appointmentApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 
@@ -534,7 +534,7 @@ export default function AppointmentsPage() {
           displayed.map((apt) => (
             <div key={apt._id} className="bg-white rounded-xl border border-gray-200 p-4 hover:shadow-md hover:border-emerald-200 transition-all">
               <div className="flex items-start justify-between gap-3">
-                <input type="checkbox" checked={selectedIds.includes(apt._id)} onChange={() => toggleSelect(apt._id)} className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 mt-1 flex-shrink-0 cursor-pointer" />
+                <input type="checkbox" checked={selectedIds.includes(apt._id)} onChange={() => toggleSelect(apt._id)} className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 mt-1 shrink-0 cursor-pointer" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-2">
                     <h3 className="font-semibold text-gray-900">{apt.title}</h3>
@@ -599,7 +599,7 @@ export default function AppointmentsPage() {
                       <RefreshCw className="w-3 h-3 inline mr-1" />Reschedule
                     </button>
                   )}
-                  <button onClick={() => handleSendReminder(apt._id)} className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg" title="Send Reminder"><MessageCircle className="w-4 h-4" /></button>
+                  <button onClick={() => handleSendReminder(apt._id)} className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg" title="Send Reminder"><Bell className="w-4 h-4" /></button>
                   <button onClick={() => openEdit(apt)} className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg" title="Edit">
                     <Edit className="w-4 h-4" />
                   </button>
@@ -884,7 +884,7 @@ export default function AppointmentsPage() {
 
       {/* Date-override modal (Cal.com style) */}
       {ovModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={() => setOvModal(false)}>
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4" onClick={() => setOvModal(false)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between p-4 border-b">
               <div>

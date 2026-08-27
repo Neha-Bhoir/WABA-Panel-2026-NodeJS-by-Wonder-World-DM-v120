@@ -26,10 +26,14 @@ export default function AuthSide() {
   }
 
   return (
-    <div className="relative hidden lg:flex flex-col justify-between w-1/2 xl:w-[55%] p-10 xl:p-14 bg-gradient-to-br from-violet-600 via-violet-700 to-violet-900">
+    <div className="relative hidden lg:flex flex-col justify-between w-1/2 xl:w-[55%] p-10 xl:p-14 bg-linear-to-br from-violet-600 via-violet-700 to-violet-900">
       <div>
         {brand.logo
-          ? <img src={brand.logo} alt={brand.name} className="h-11 brightness-0 invert" />
+          ? (
+            <span className="inline-flex items-center rounded-xl bg-white/95 px-4 py-2 shadow-sm">
+              <img src={brand.logo} alt={brand.name} className="h-9 w-auto object-contain" />
+            </span>
+          )
           : <span className="text-2xl font-bold text-white">{brand.name}</span>}
       </div>
       <div className="max-w-lg">

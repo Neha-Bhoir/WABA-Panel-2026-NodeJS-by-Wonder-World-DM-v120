@@ -211,7 +211,7 @@ export default function BillingPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="bg-gradient-to-r from-emerald-500 to-emerald-600 text-white">
+        <Card className="bg-linear-to-r from-emerald-500 to-emerald-600 text-white">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center">
               <Wallet className="w-6 h-6" />

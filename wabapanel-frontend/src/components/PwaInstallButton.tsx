@@ -47,7 +47,7 @@ export default function PwaInstallButton() {
 
   return (
     <div className="relative">
-      <button onClick={handleClick} title="Install WabaPanel as an app"
+      <button onClick={handleClick} title="Install this panel as an app"
         className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-full transition-colors">
         <Download className="w-4 h-4" />
         <span className="hidden sm:inline">Install App</span>

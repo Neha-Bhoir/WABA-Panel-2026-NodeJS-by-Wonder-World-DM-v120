@@ -7,6 +7,7 @@ import Select from '@/components/ui/Select';
 import Card from '@/components/ui/Card';
 import Tabs from '@/components/ui/Tabs';
 import AccountSecurity from '@/components/AccountSecurity';
+import ImageUploadInput from '@/components/ui/ImageUploadInput';
 import { useAuthStore } from '@/stores/authStore';
 import { authApi, workspaceApi } from '@/lib/api';
 import toast from 'react-hot-toast';
@@ -119,7 +120,9 @@ export default function SettingsPage() {
     name: currentWorkspace?.name || '', timezone: currentWorkspace?.timezone || 'Asia/Kolkata',
     apiKey: currentWorkspace?.apiKey || '', webhookUrl: currentWorkspace?.webhookUrl || '',
   });
-  const wsTax = (currentWorkspace as unknown as { settings?: { taxRate?: number; taxName?: string; gstin?: string; taxParts?: { name: string; rate: number }[] } })?.settings;
+  const wsTax = (currentWorkspace as unknown as { settings?: { taxRate?: number; taxName?: string; gstin?: string; taxParts?: { name: string; rate: number }[]; storeLogo?: string } })?.settings;
+  const [storeLogo, setStoreLogo] = useState(wsTax?.storeLogo || '');
+  const [savingLogo, setSavingLogo] = useState(false);
   const [tax, setTax] = useState({
     split: (wsTax?.taxParts || []).length > 0,
     rate: String(wsTax?.taxRate ?? ''),
@@ -166,6 +169,19 @@ export default function SettingsPage() {
       setSubmitting(false);
     }
     setSaving(false);
+  };
+
+  const handleStoreLogoSave = async () => {
+    if (!currentWorkspace) return;
+    setSavingLogo(true);
+    try {
+      await workspaceApi.update(currentWorkspace._id, { settings: { ...(wsTax || {}), storeLogo } });
+      toast.success('Store logo saved');
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || 'Failed');
+    }
+    setSavingLogo(false);
   };
 
   const handleTaxSave = async () => {
@@ -234,6 +250,11 @@ export default function SettingsPage() {
                   { value: 'Europe/London', label: 'Europe/London (GMT)' },
                 ]} />
               <Button onClick={handleWorkspaceSave} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
+              <div className="pt-4 border-t border-gray-100 space-y-3">
+                <ImageUploadInput label="Store logo" value={storeLogo} onChange={setStoreLogo} folder="store"
+                  hint="Shown on your public product catalogue link that customers open." />
+                <Button onClick={handleStoreLogoSave} loading={savingLogo} icon={<Save className="w-4 h-4" />}>Save logo</Button>
+              </div>
             </div>
           </Card>
         )},

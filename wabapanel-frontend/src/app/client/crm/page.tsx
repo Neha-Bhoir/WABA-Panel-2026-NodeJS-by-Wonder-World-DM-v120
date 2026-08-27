@@ -38,7 +38,7 @@ interface Timeline {
   events: TimelineEvent[];
 }
 
-const kindMeta: Record<string, { label: string; icon: JSX.Element; cls: string }> = {
+const kindMeta: Record<string, { label: string; icon: React.JSX.Element; cls: string }> = {
   message: { label: 'Message', icon: <MessageSquare className="w-4 h-4" />, cls: 'bg-blue-100 text-blue-700' },
   call: { label: 'Call', icon: <Phone className="w-4 h-4" />, cls: 'bg-emerald-100 text-emerald-700' },
   scheduled_call: { label: 'Scheduled Call', icon: <Phone className="w-4 h-4" />, cls: 'bg-teal-100 text-teal-700' },
@@ -299,7 +299,7 @@ export default function CrmPage() {
                             <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${m.cls}`}>{m.label}</span>
                             <span className="text-[10px] text-gray-400">{fmtDate(e.at)}</span>
                           </div>
-                          <p className="text-sm text-gray-700 break-words mt-0.5">{eventText(e)}</p>
+                          <p className="text-sm text-gray-700 wrap-break-word mt-0.5">{eventText(e)}</p>
                         </div>
                       </div>
                     );

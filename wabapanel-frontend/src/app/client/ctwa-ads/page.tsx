@@ -894,7 +894,7 @@ export default function CTWAAdsPage() {
                             <img src={form.mediaUrl} alt="" className="w-full h-40 object-cover" />
                           )
                         ) : (
-                          <div className="w-full h-40 bg-gradient-to-br from-emerald-100 to-emerald-50 flex items-center justify-center"><ImageIcon className="w-10 h-10 text-emerald-300" /></div>
+                          <div className="w-full h-40 bg-linear-to-br from-emerald-100 to-emerald-50 flex items-center justify-center"><ImageIcon className="w-10 h-10 text-emerald-300" /></div>
                         )}
                         <div className="p-3">
                           <p className="font-semibold text-sm text-gray-900">{form.headline || 'Your Ad Headline'}</p>

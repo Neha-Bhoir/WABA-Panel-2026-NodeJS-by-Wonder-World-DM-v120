@@ -22,7 +22,7 @@ interface LinkStats {
 
 const emptyForm = { title: '', originalUrl: '', customSlug: '', description: '', imageUrl: '', showPreview: false };
 
-export default function ShortLinksPage() {
+export default function ShortLinksPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [links, setLinks] = useState<ShortLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -112,13 +112,20 @@ export default function ShortLinksPage() {
 
   return (
     <div className="space-y-6">
-      <div className="page-hero flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Short Links</h1>
-          <p className="text-gray-500 text-sm mt-1">Create trackable short links with QR codes and rich previews</p>
+      {embedded ? (
+        <div className="flex items-center justify-between">
+          <p className="text-gray-500 text-sm">Create trackable short links with QR codes and rich previews</p>
+          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditLink(null); setForm(emptyForm); setShowModal(true); }}>Create Link</Button>
         </div>
-        <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditLink(null); setForm(emptyForm); setShowModal(true); }}>Create Link</Button>
-      </div>
+      ) : (
+        <div className="page-hero flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Short Links</h1>
+            <p className="text-gray-500 text-sm mt-1">Create trackable short links with QR codes and rich previews</p>
+          </div>
+          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditLink(null); setForm(emptyForm); setShowModal(true); }}>Create Link</Button>
+        </div>
+      )}
 
       <Table columns={columns} data={links} loading={loading} emptyText="No short links yet" onBulkDelete={async (ids) => { await Promise.all(ids.map((id) => shortLinkApi.delete(id).catch(() => null))); fetchLinks(); }} />
 

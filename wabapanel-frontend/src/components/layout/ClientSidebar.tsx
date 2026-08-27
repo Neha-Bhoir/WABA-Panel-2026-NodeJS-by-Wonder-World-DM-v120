@@ -6,11 +6,11 @@ import { usePathname } from 'next/navigation';
 import {
   ArrowLeft, LayoutDashboard, BarChart3, Users, Tags, Layers, Milestone,
   FileText, Send, Clock, Zap, Keyboard, ShoppingBag,
-  Package, Share2, FormInput, Link2, Phone, UserPlus, CreditCard,
+  Package, Share2, FormInput, Phone, UserPlus, CreditCard,
   Receipt, Settings, Kanban, CalendarCheck, ChevronDown, ChevronRight,
   Menu, X, LogOut, Database, FileDown, MessageCircle, ImageIcon, Wrench, BookOpen,
   Megaphone, Wallet, Palette, Brain, Plug, Sparkles, PiggyBank, Shield,
-  Search, Puzzle, LifeBuoy, QrCode, History, PhoneCall, ArrowRightLeft,
+  Search, Puzzle, LifeBuoy, QrCode, History, PhoneCall, ArrowRightLeft, Globe,
 } from 'lucide-react';
 import { FaWhatsapp, FaInstagram, FaFacebook, FaTelegram, FaEnvelope } from 'react-icons/fa';
 import { useAuthStore } from '@/stores/authStore';
@@ -97,6 +97,7 @@ const navItems: NavItem[] = [
       { label: 'Facebook Inbox', href: '/client/chat?channel=facebook', icon: <FaFacebook className="w-4 h-4 text-blue-600" /> },
       { label: 'Telegram Bot Inbox', href: '/client/chat?channel=telegram', icon: <FaTelegram className="w-4 h-4 text-sky-500" /> },
       { label: 'Personal Telegram Inbox', href: '/client/chat?channel=telegram_personal', icon: <FaTelegram className="w-4 h-4 text-sky-600" /> },
+      { label: 'Website Chat Inbox', href: '/client/chat?channel=widget', icon: <Globe className="w-4 h-4 text-indigo-500" /> },
       { label: 'Email Inbox', href: '/client/chat?channel=email', icon: <FaEnvelope className="w-4 h-4 text-orange-500" /> },
     ],
   },
@@ -148,7 +149,7 @@ const navItems: NavItem[] = [
     label: 'Automation',
     icon: <Zap className="w-5 h-5" />,
     children: [
-      { label: 'Automation Flows', href: '/client/automations', icon: <Zap className="w-4 h-4" /> },
+      { label: 'Automations', href: '/client/automations', icon: <Zap className="w-4 h-4" /> },
       { label: 'Bulk AI Calls', href: '/client/bulk-calls', icon: <Phone className="w-4 h-4" /> },
       { label: 'Bot Flow Builder', href: '/client/bot-flows', icon: <Zap className="w-4 h-4" /> },
       { label: 'AI Follow-ups', href: '/client/followups', icon: <Sparkles className="w-4 h-4" /> },
@@ -167,7 +168,6 @@ const navItems: NavItem[] = [
       { label: 'Facebook Leads', href: '/client/facebook-leads', icon: <Share2 className="w-4 h-4" /> },
       { label: 'Product Catalogs', href: '/client/catalogs', icon: <ShoppingBag className="w-4 h-4" /> },
       { label: 'Order Management', href: '/client/orders', icon: <Package className="w-4 h-4" /> },
-      { label: 'Short Links', href: '/client/short-links', icon: <Link2 className="w-4 h-4" /> },
     ],
   },
   {
@@ -184,7 +184,7 @@ const navItems: NavItem[] = [
     children: [
       { label: 'Teams & Agents', href: '/client/agents', icon: <UserPlus className="w-4 h-4" /> },
       { label: 'Integrations', href: '/client/integrations', icon: <Puzzle className="w-4 h-4" /> },
-      { label: 'Chat Appearance', href: '/client/chat-appearance', icon: <Palette className="w-4 h-4" /> },
+      { label: 'Chat Widget', href: '/client/chat-appearance', icon: <Palette className="w-4 h-4" /> },
       { label: 'AI Settings', href: '/client/ai-settings', icon: <Brain className="w-4 h-4" /> },
       { label: 'AI Calling Settings', href: '/client/ai-calling', icon: <Phone className="w-4 h-4" /> },
       { label: 'Knowledge Base', href: '/client/knowledge-base', icon: <BookOpen className="w-4 h-4" /> },
@@ -204,7 +204,7 @@ const navItems: NavItem[] = [
   },
   { label: 'Media Library', icon: <ImageIcon className="w-5 h-5" />, href: '/client/media-library' },
   { label: 'CTWA Ads', icon: <Megaphone className="w-5 h-5" />, href: '/client/ctwa-ads' },
-  { label: 'Lead Source Links & QR', icon: <QrCode className="w-5 h-5" />, href: '/client/tracked-links' },
+  { label: 'Lead Source & QR', icon: <QrCode className="w-5 h-5" />, href: '/client/tracked-links' },
   { label: 'Instagram Auto DM', icon: <FaInstagram className="w-5 h-5 text-pink-600" />, href: '/client/instagram-auto-dm' },
   { label: 'API & Developers', icon: <Plug className="w-5 h-5" />, href: '/client/api-docs' },
   { label: 'Support', icon: <LifeBuoy className="w-5 h-5" />, href: '/client/support' },
@@ -220,6 +220,7 @@ const ADMIN_FEATURE_MAP: Record<string, string> = {
   '/client/chat?channel=telegram': 'inboxTelegram',
   '/client/chat?channel=telegram_personal': 'inboxTelegram',
   '/client/chat?channel=email': 'inboxEmail',
+  '/client/chat?channel=widget': 'chat',
   '/client/contacts': 'contacts',
   '/client/segments': 'segments',
   '/client/tags': 'tags',

@@ -53,7 +53,7 @@ const SectionTitle = ({ icon, title, accent }: { icon: React.ReactNode; title: s
   <div className="flex items-center gap-2.5 mt-2">
     <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${accent}`}>{icon}</div>
     <h2 className="text-base font-semibold text-gray-800">{title}</h2>
-    <div className="flex-1 h-px bg-gradient-to-r from-gray-200 to-transparent" />
+    <div className="flex-1 h-px bg-linear-to-r from-gray-200 to-transparent" />
   </div>
 );
 
@@ -122,17 +122,17 @@ export default function DashboardPage() {
         if (!isFree) return null;
         return (
           <Link href="/client/subscriptions" className="block">
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 p-5 text-white shadow-lg shadow-violet-500/25 transition hover:-translate-y-0.5 hover:shadow-xl cursor-pointer">
+            <div className="relative overflow-hidden rounded-2xl bg-linear-to-r from-violet-600 via-purple-600 to-indigo-600 p-5 text-white shadow-lg shadow-violet-500/25 transition hover:-translate-y-0.5 hover:shadow-xl cursor-pointer">
               <div className="absolute -right-8 -top-8 w-40 h-40 rounded-full bg-white/10" />
               <div className="flex items-center justify-between gap-4 relative">
                 <div className="flex items-center gap-4">
-                  <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center flex-shrink-0"><Crown className="w-6 h-6 text-yellow-300" /></div>
+                  <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0"><Crown className="w-6 h-6 text-yellow-300" /></div>
                   <div>
                     <p className="font-bold text-base">You&apos;re on the Free plan — upgrade to unlock more!</p>
                     <p className="text-sm text-violet-100 mt-0.5">More contacts, campaigns, AI prompts, bot flows & team members with a paid plan.</p>
                   </div>
                 </div>
-                <span className="flex items-center gap-1.5 px-4 py-2 bg-white text-violet-700 rounded-full text-sm font-semibold flex-shrink-0">Upgrade Now <ArrowRight className="w-4 h-4" /></span>
+                <span className="flex items-center gap-1.5 px-4 py-2 bg-white text-violet-700 rounded-full text-sm font-semibold shrink-0">Upgrade Now <ArrowRight className="w-4 h-4" /></span>
               </div>
             </div>
           </Link>
@@ -140,7 +140,7 @@ export default function DashboardPage() {
       })()}
 
       {/* Today strip */}
-      <SectionTitle icon={<Clock className="w-4 h-4 text-white" />} title="Today at a Glance" accent="bg-gradient-to-br from-orange-400 to-amber-500" />
+      <SectionTitle icon={<Clock className="w-4 h-4 text-white" />} title="Today at a Glance" accent="bg-linear-to-br from-orange-400 to-amber-500" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <L href="/client/chat"><Card className="!p-4">
           <div className="flex items-center gap-3">
@@ -169,7 +169,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Action needed */}
-      <SectionTitle icon={<BellRing className="w-4 h-4 text-white" />} title="Action Needed Today" accent="bg-gradient-to-br from-red-500 to-rose-500" />
+      <SectionTitle icon={<BellRing className="w-4 h-4 text-white" />} title="Action Needed Today" accent="bg-linear-to-br from-red-500 to-rose-500" />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card>
           <div className="flex items-center justify-between mb-3">
@@ -256,7 +256,7 @@ export default function DashboardPage() {
       )}
 
       {/* Main stats */}
-      <SectionTitle icon={<MessageSquare className="w-4 h-4 text-white" />} title="Messaging & Contacts" accent="bg-gradient-to-br from-emerald-500 to-teal-500" />
+      <SectionTitle icon={<MessageSquare className="w-4 h-4 text-white" />} title="Messaging & Contacts" accent="bg-linear-to-br from-emerald-500 to-teal-500" />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <L href="/client/contacts"><StatCard title="Total Contacts" value={data?.contacts || 0} icon={<Users className="w-6 h-6" />} color="blue" /></L>
         <L href="/client/chat"><StatCard title="Messages Sent (30d)" value={m?.sent || 0} icon={<Send className="w-6 h-6" />} color="emerald" /></L>
@@ -271,7 +271,7 @@ export default function DashboardPage() {
         <L href="/client/wallet"><StatCard title="Wallet Balance" value={`${sym()}${(data?.walletBalance || 0).toFixed(2)}`} icon={<Wallet className="w-6 h-6" />} color="emerald" /></L>
       </div>
 
-      <SectionTitle icon={<Phone className="w-4 h-4 text-white" />} title="Business & Operations" accent="bg-gradient-to-br from-blue-500 to-indigo-500" />
+      <SectionTitle icon={<Phone className="w-4 h-4 text-white" />} title="Business & Operations" accent="bg-linear-to-br from-blue-500 to-indigo-500" />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <L href="/client/ai-calling"><StatCard title="AI Calls" value={`${data?.aiCalls?.total || 0} (${data?.aiCalls?.minutes || 0} min)`} icon={<Phone className="w-6 h-6" />} color="blue" /></L>
         <L href="/client/appointments"><StatCard title="Appointments" value={`${data?.appointments?.upcoming || 0} upcoming / ${data?.appointments?.total || 0}`} icon={<Calendar className="w-6 h-6" />} color="orange" /></L>
@@ -280,7 +280,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Charts */}
-      <SectionTitle icon={<TrendingUp className="w-4 h-4 text-white" />} title="Analytics & Trends" accent="bg-gradient-to-br from-purple-500 to-fuchsia-500" />
+      <SectionTitle icon={<TrendingUp className="w-4 h-4 text-white" />} title="Analytics & Trends" accent="bg-linear-to-br from-purple-500 to-fuchsia-500" />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Message Analytics (30 days)</h3>
@@ -375,7 +375,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Quick counts */}
-      <SectionTitle icon={<Zap className="w-4 h-4 text-white" />} title="Quick Tools" accent="bg-gradient-to-br from-rose-500 to-red-500" />
+      <SectionTitle icon={<Zap className="w-4 h-4 text-white" />} title="Quick Tools" accent="bg-linear-to-br from-rose-500 to-red-500" />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <L href="/client/save-money/templates"><Card className="!p-4">
           <div className="flex items-center gap-3">
