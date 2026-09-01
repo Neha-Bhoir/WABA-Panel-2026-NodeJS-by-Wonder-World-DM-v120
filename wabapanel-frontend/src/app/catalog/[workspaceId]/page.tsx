@@ -73,8 +73,16 @@ export default function PublicCatalogPage() {
   }, [wsId]);
 
   useEffect(() => {
-    if (search && search.get('paid') === '1') setDone('paid');
-  }, [search]);
+    if (!search || search.get('paid') !== '1') return;
+    // Never trust the return URL: the gateway may not have called our webhook yet,
+    // so the payment is confirmed with the gateway before success is shown.
+    const orderNumber = search.get('order');
+    if (!wsId || !orderNumber) { setDone('pending'); return; }
+    setDone('verifying');
+    axios.post(`${apiBaseUrl()}/catalogs/public/${wsId}/order/${orderNumber}/verify-payment`)
+      .then(res => setDone(res.data?.data?.paid ? 'paid' : 'pending'))
+      .catch(() => setDone('pending'));
+  }, [search, wsId]);
 
   const products = data?.products || [];
   const gateways = data?.gateways || [];
@@ -132,15 +140,25 @@ export default function PublicCatalogPage() {
   }
 
   if (done) {
+    const verifying = done === 'verifying';
+    const pending = done === 'pending';
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 max-w-md text-center">
-          <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4 text-3xl">✓</div>
+          <div className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl ${
+            verifying ? 'bg-gray-100 text-gray-500' : pending ? 'bg-amber-100 text-amber-600' : 'bg-emerald-100 text-emerald-600'
+          }`}>{verifying ? '⏳' : pending ? '!' : '✓'}</div>
           <h2 className="text-lg font-semibold text-gray-900">
-            {done === 'paid' ? 'Payment received!' : 'Order placed!'}
+            {verifying ? 'Checking your payment…'
+              : pending ? 'Payment not confirmed yet'
+              : done === 'paid' ? 'Payment received!' : 'Order placed!'}
           </h2>
           <p className="text-sm text-gray-500 mt-2">
-            {done === 'paid'
+            {verifying
+              ? 'Please wait while we confirm your payment with the payment gateway.'
+              : pending
+              ? 'We could not confirm this payment with the payment gateway yet. If you have paid, it will be updated automatically within a few minutes — please do not pay again.'
+              : done === 'paid'
               ? 'Thank you — your payment was successful. We will contact you shortly.'
               : `Thank you! ${done !== 'placed' ? `Your order number is ${done}. ` : ''}The store will contact you on WhatsApp to confirm.`}
           </p>

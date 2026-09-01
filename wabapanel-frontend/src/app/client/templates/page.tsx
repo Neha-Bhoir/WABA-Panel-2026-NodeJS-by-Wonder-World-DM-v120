@@ -11,6 +11,8 @@ import Badge from '@/components/ui/Badge';
 import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
 import { templateApi, mediaApi } from "@/lib/api";
 import type { Template } from '@/types';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 interface LibraryPreset {
@@ -90,9 +92,17 @@ const templateToPreview = (t: Template) => {
   };
 };
 
+// Meta's "(#100) Need permission..." rejection is a WhatsApp connection problem, not a
+// template content problem, so the row tells the user where to fix it.
+function permissionHint(reason?: string) {
+  if (!reason || !/#100|permission|owner\/shared business/i.test(reason)) return '';
+  return 'Fix: in Meta Business Settings give your system user "Full control" on this WhatsApp Business Account, generate a token with whatsapp_business_management, then save it in Channels → WhatsApp and sync again.';
+}
+
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
+  const allowance = usePlanAllowance('templateBots');
   const [syncing, setSyncing] = useState(false);
   const [view, setView] = useState<'list' | 'create'>('list');
   const [showPreview, setShowPreview] = useState<Template | null>(null);
@@ -405,7 +415,9 @@ export default function TemplatesPage() {
       <span className="text-gray-500 text-sm">{(t as unknown as { createdAt?: string }).createdAt ? new Date((t as unknown as { createdAt: string }).createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
     )},
     { key: 'category', title: 'Category', render: (t: Template) => <Badge variant="info">{t.category || ((t as unknown as Record<string, string>).waCategory) || ''}</Badge> },
-    { key: 'name', title: 'Template Name', render: (t: Template) => <span className="font-medium text-gray-900">{t.name}</span> },
+    { key: 'name', title: 'Template Name', render: (t: Template) => (
+      <span className="font-medium text-gray-900">{t.name}{!allowance.isAllowed(t._id) && <PlanLimitBadge />}</span>
+    ) },
     { key: 'preview', title: 'Preview', render: (t: Template) => (
       <button onClick={() => setShowPreview(t)} className="p-1.5 hover:bg-emerald-50 rounded-lg" title="Preview"><Eye className="w-4 h-4 text-emerald-600" /></button>
     )},
@@ -414,7 +426,12 @@ export default function TemplatesPage() {
       <div>
         {getStatusBadge(t.status)}
         {t.status === 'rejected' && (t as unknown as { rejectionReason?: string }).rejectionReason && (
-          <p className="text-xs text-red-500 mt-1 max-w-[220px]" title={(t as unknown as { rejectionReason?: string }).rejectionReason}>{(t as unknown as { rejectionReason?: string }).rejectionReason}</p>
+          <>
+            <p className="text-xs text-red-500 mt-1 max-w-[220px]" title={(t as unknown as { rejectionReason?: string }).rejectionReason}>{(t as unknown as { rejectionReason?: string }).rejectionReason}</p>
+            {permissionHint((t as unknown as { rejectionReason?: string }).rejectionReason) && (
+              <p className="text-xs text-gray-500 mt-1 max-w-[220px]">{permissionHint((t as unknown as { rejectionReason?: string }).rejectionReason)}</p>
+            )}
+          </>
         )}
       </div>
     ) },

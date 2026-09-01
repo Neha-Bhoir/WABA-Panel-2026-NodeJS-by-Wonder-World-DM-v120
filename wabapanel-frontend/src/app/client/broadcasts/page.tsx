@@ -321,7 +321,27 @@ export default function BroadcastsPage() {
             setVariables({});
             setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({});
           }}
-            options={[{ value: '', label: 'Select template' }, ...templates.map(t => ({ value: t._id, label: `${t.name} (${t.status})` }))]} />
+            options={[{ value: '', label: 'Select template' }, ...templates.map(t => ({ value: t._id, label: `${t.name} — ${(t.category || '').toUpperCase() || 'UNKNOWN'} (${t.status})` }))]} />
+          {(() => {
+            const selTpl = templates.find(t => t._id === form.template);
+            if (!selTpl) return null;
+            const cat = (selTpl.category || '').toUpperCase();
+            const isMarketing = cat === 'MARKETING';
+            return (
+              <div className="flex items-start gap-2 flex-wrap">
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${isMarketing ? 'bg-amber-100 text-amber-700' : cat === 'UTILITY' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
+                  {cat || 'UNKNOWN'}
+                </span>
+                <span className="text-[11px] text-gray-500">
+                  {isMarketing
+                    ? 'Marketing template — WhatsApp limits how often one person gets marketing, so delivery protection skips anyone messaged in the last 24h.'
+                    : cat === 'UTILITY'
+                      ? 'Utility template — for order/account updates of an existing request; no marketing cooldown applies.'
+                      : 'Category unknown — refresh templates from Channels → WhatsApp.'}
+                </span>
+              </div>
+            );
+          })()}
           {(() => {
             const selTpl = templates.find(t => t._id === form.template);
             if (!selTpl) return null;
@@ -545,7 +565,7 @@ export default function BroadcastsPage() {
             {abTest.enabled && (
               <div className="space-y-2">
                 <Select label="Template B (variant)" value={abTest.templateB} onChange={(e) => setAbTest({ ...abTest, templateB: e.target.value })}
-                  options={[{ value: '', label: 'Select variant template' }, ...templates.filter(t => t._id !== form.template).map(t => ({ value: t._id, label: t.name }))]} />
+                  options={[{ value: '', label: 'Select variant template' }, ...templates.filter(t => t._id !== form.template).map(t => ({ value: t._id, label: `${t.name} — ${(t.category || '').toUpperCase() || 'UNKNOWN'}` }))]} />
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">Split — {abTest.splitPercent}% get Template A, {100 - abTest.splitPercent}% get Template B</label>
                   <input type="range" min={10} max={90} step={5} value={abTest.splitPercent} onChange={(e) => setAbTest({ ...abTest, splitPercent: parseInt(e.target.value) })} className="w-full accent-violet-600" />

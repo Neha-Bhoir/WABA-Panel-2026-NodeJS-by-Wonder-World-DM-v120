@@ -308,10 +308,25 @@ export default function AISettingsPage() {
                 </div>
               </div>
             )}
-            {settings.provider === 'azure' && (
-              <div className="grid grid-cols-1 gap-4 p-3 rounded-lg bg-purple-50 border border-purple-100">
+            {settings.provider !== 'azure' && (
+              <div className="grid grid-cols-1 gap-4 p-3 rounded-lg bg-blue-50 border border-blue-100">
+                <p className="text-sm font-semibold text-blue-800">💬 Chat AI — WhatsApp text auto-reply</p>
+                <p className="text-xs text-blue-700">This key is used for <b>chat / text replies</b> (answering WhatsApp messages) with the provider &amp; model selected above. Calling uses its own key in the section below.</p>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-2"><Key className="w-4 h-4" /> Chat API Key</label>
+                  <div className="flex gap-2">
+                    <input type="password" value={settings.apiKey} onChange={e => setSettings({ ...settings, apiKey: e.target.value })}
+                      className="flex-1 px-3 py-2 border rounded-lg text-sm" placeholder="sk-..." />
+                    <button onClick={handleTest} disabled={testing} className="px-4 py-2 bg-blue-100 text-blue-700 rounded-lg text-sm hover:bg-blue-200 flex items-center gap-1 disabled:opacity-50">
+                      <TestTube className="w-4 h-4" /> {testing ? 'Testing...' : 'Test'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-4 p-3 rounded-lg bg-purple-50 border border-purple-100">
                 <p className="text-sm font-semibold text-purple-800">📞 AI Calling — voice (phone calls)</p>
-                <p className="text-xs text-purple-700">These settings are only for <b>voice / calling</b> (separate from chat). A realtime voice model usually lives in its own Azure resource, so its Endpoint &amp; Key can differ from the chat ones above. Leave Endpoint/Key blank to reuse the chat ones. <b>Fill in the Deployment Name to enable Azure calling.</b> (The voice is chosen on the AI Calling Settings page — use <b>marin/cedar</b> for the most human-sounding voice.)</p>
+                <p className="text-xs text-purple-700">These settings are only for <b>voice / calling</b> (separate from chat). A realtime voice model usually lives in its own Azure resource, so its Endpoint &amp; Key can work even when chat above uses another provider.{settings.provider === 'azure' ? ' Leave Endpoint/Key blank to reuse the chat ones.' : ' Endpoint, Deployment Name and Key are all required here.'} <b>Fill in the Deployment Name to enable Azure calling.</b> (The voice is chosen on the AI Calling Settings page — use <b>marin/cedar</b> for the most human-sounding voice.)</p>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Realtime Endpoint (optional)</label>
                   <input type="text" value={settings.azureRealtimeEndpoint || ''} onChange={e => setSettings({ ...settings, azureRealtimeEndpoint: e.target.value })}
@@ -332,22 +347,9 @@ export default function AISettingsPage() {
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-2"><Key className="w-4 h-4" /> Realtime API Key (optional)</label>
                   <input type="password" value={settings.azureRealtimeKey || ''} onChange={e => setSettings({ ...settings, azureRealtimeKey: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="leave blank to reuse chat key" />
+                    className="w-full px-3 py-2 border rounded-lg text-sm" placeholder={settings.provider === 'azure' ? 'leave blank to reuse chat key' : 'Azure realtime resource key'} />
                 </div>
-              </div>
-            )}
-            {settings.provider !== 'azure' && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-2"><Key className="w-4 h-4" /> API Key</label>
-                <div className="flex gap-2">
-                  <input type="password" value={settings.apiKey} onChange={e => setSettings({ ...settings, apiKey: e.target.value })}
-                    className="flex-1 px-3 py-2 border rounded-lg text-sm" placeholder="sk-..." />
-                  <button onClick={handleTest} disabled={testing} className="px-4 py-2 bg-blue-50 text-blue-700 rounded-lg text-sm hover:bg-blue-100 flex items-center gap-1 disabled:opacity-50">
-                    <TestTube className="w-4 h-4" /> {testing ? 'Testing...' : 'Test'}
-                  </button>
-                </div>
-              </div>
-            )}
+            </div>
             <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Temperature ({settings.temperature})</label>

@@ -21,6 +21,7 @@ const LIMIT_FIELDS = [
   'aiCallingAgents', 'appointmentBookings', 'facebookAdsCampaigns', 'kanbanFunnels', 'segments',
 ];
 
+interface CatalogItem { key: string; label: string; group?: string; addon?: boolean; }
 interface CurrencyRow { code: string; name: string; symbol: string; isActive?: boolean; isDefault?: boolean; }
 interface PriceRow { currency: string; monthly: number; quarterly: number; yearly: number; }
 type PriceForm = Record<string, { monthly: string; quarterly: string; yearly: string }>;
@@ -33,6 +34,9 @@ export default function PlansPage() {
   const [currencies, setCurrencies] = useState<CurrencyRow[]>([]);
   const [pricingMode, setPricingMode] = useState<'manual' | 'exchange'>('exchange');
   const [prices, setPrices] = useState<PriceForm>({});
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  // featureAccess: { key: false } blocks that module for everyone on the plan.
+  const [featureAccess, setFeatureAccess] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState({
     name: '', description: '', isPopular: false, featureListText: '', price: '0', quarterlyPrice: '0', yearlyPrice: '0', interval: 'monthly', status: 'active', trialDays: '0', trialRequiresMandate: false,
     limits: Object.fromEntries(LIMIT_FIELDS.map(f => [f, LIMIT_DEFAULT(f)])) as Record<string, number>,
@@ -46,6 +50,7 @@ export default function PlansPage() {
   useEffect(() => {
     adminApi.getPlans().then(r => setPlans(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
     adminApi.getCurrencies().then(r => setCurrencies(r.data.data || [])).catch(() => {});
+    adminApi.getFeatureCatalog().then(r => setCatalog(r.data.data || [])).catch(() => {});
   }, []);
 
   const loadPrices = (plan?: Plan) => {
@@ -60,6 +65,7 @@ export default function PlansPage() {
 
   const openModal = (plan?: Plan) => {
     loadPrices(plan);
+    setFeatureAccess(((plan as unknown as { featureAccess?: Record<string, boolean> })?.featureAccess) || {});
     if (plan) {
       setEditPlan(plan);
       setForm({
@@ -87,7 +93,7 @@ export default function PlansPage() {
             return { currency: c.code.toUpperCase(), monthly: parseFloat(v.monthly) || 0, quarterly: parseFloat(v.quarterly) || 0, yearly: parseFloat(v.yearly) || 0 };
           }).filter(r => r.monthly > 0 || r.quarterly > 0 || r.yearly > 0)
         : [];
-      const payload = { ...rest, pricingMode, prices: pricesArr, price: parseFloat(form.price) || 0, quarterlyPrice: parseFloat(form.quarterlyPrice) || 0, yearlyPrice: parseFloat(form.yearlyPrice) || 0, trialDays: parseInt(form.trialDays) || 0, featureList: featureListText.split('\n').map(l => l.trim()).filter(Boolean) };
+      const payload = { ...rest, pricingMode, prices: pricesArr, price: parseFloat(form.price) || 0, quarterlyPrice: parseFloat(form.quarterlyPrice) || 0, yearlyPrice: parseFloat(form.yearlyPrice) || 0, trialDays: parseInt(form.trialDays) || 0, featureList: featureListText.split('\n').map(l => l.trim()).filter(Boolean), featureAccess };
       if (editPlan) { await adminApi.updatePlan(editPlan._id, payload); }
       else { await adminApi.createPlan(payload); }
       toast.success(editPlan ? 'Updated' : 'Created');
@@ -206,6 +212,49 @@ export default function PlansPage() {
                 </label>
               ))}
             </div>
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold text-gray-700 mb-1">Module Access</h4>
+            <p className="text-xs text-gray-500 mb-3">Untick a module to block it for every client on this plan (the API rejects it too, not just the menu). Add-ons still need the panel add-on licence and the per-client switch in Feature Controls.</p>
+            {catalog.length === 0 ? (
+              <p className="text-xs text-gray-400">Loading modules…</p>
+            ) : (
+              <div className="space-y-4">
+                {Array.from(new Set(catalog.map(f => f.group || 'Other'))).map(group => (
+                  <div key={group}>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{group}</span>
+                      <div className="flex gap-2">
+                        <button type="button" className="text-xs text-emerald-600 hover:underline" onClick={() => {
+                          const next = { ...featureAccess };
+                          catalog.filter(f => (f.group || 'Other') === group).forEach(f => { delete next[f.key]; });
+                          setFeatureAccess(next);
+                        }}>All on</button>
+                        <button type="button" className="text-xs text-red-500 hover:underline" onClick={() => {
+                          const next = { ...featureAccess };
+                          catalog.filter(f => (f.group || 'Other') === group).forEach(f => { next[f.key] = false; });
+                          setFeatureAccess(next);
+                        }}>All off</button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {catalog.filter(f => (f.group || 'Other') === group).map(f => (
+                        <label key={f.key} className="flex items-center gap-2 text-sm text-gray-700">
+                          <input type="checkbox" className="rounded text-emerald-600" checked={featureAccess[f.key] !== false}
+                            onChange={(e) => {
+                              const next = { ...featureAccess };
+                              if (e.target.checked) delete next[f.key]; else next[f.key] = false;
+                              setFeatureAccess(next);
+                            }} />
+                          {f.label}{f.addon ? ' (add-on)' : ''}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>

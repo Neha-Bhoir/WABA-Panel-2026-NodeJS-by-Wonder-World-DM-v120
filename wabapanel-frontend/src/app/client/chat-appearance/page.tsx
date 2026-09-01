@@ -140,9 +140,13 @@ export default function ChatAppearancePage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Button Icon</label>
-              <select value={settings.buttonIcon === 'whatsapp' ? 'chat' : settings.buttonIcon} onChange={e => setSettings({ ...settings, buttonIcon: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
+              <select value={settings.buttonIcon || 'chat'} onChange={e => setSettings({ ...settings, buttonIcon: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
+                <option value="whatsapp">WhatsApp</option>
                 <option value="chat">Chat Bubble</option>
                 <option value="message">Message</option>
+                <option value="phone">Phone</option>
+                <option value="support">Support Headset</option>
+                <option value="cart">Shopping Cart</option>
               </select>
             </div>
             <div>

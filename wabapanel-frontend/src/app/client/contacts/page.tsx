@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Plus, Upload, Download, Search, Phone, Mail, Trash2, Edit, FileDown, X, Clock, MessageSquare } from 'lucide-react';
+import { Plus, Upload, Download, Search, Phone, Mail, Trash2, Edit, FileDown, X, Clock, MessageSquare, Tag as TagIcon, Users } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
@@ -74,8 +74,12 @@ export default function ContactsPage() {
   const [importTags, setImportTags] = useState<string[]>([]);
   const [importSegments, setImportSegments] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showBulkAssign, setShowBulkAssign] = useState<'tags' | 'segments' | null>(null);
+  const [bulkIds, setBulkIds] = useState<string[]>([]);
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [filtersReady, setFiltersReady] = useState(false);
 
   const fetchContacts = async () => {
     setLoading(true);
@@ -91,9 +95,10 @@ export default function ContactsPage() {
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('tag');
     if (t) setTagFilter(t);
+    setFiltersReady(true);
   }, []);
 
-  useEffect(() => { fetchContacts(); setSelectedIds([]); }, [page, pageSize, search, channelFilter, tagFilter, statusFilter]);
+  useEffect(() => { if (!filtersReady) return; fetchContacts(); setSelectedIds([]); }, [filtersReady, page, pageSize, search, channelFilter, tagFilter, statusFilter]);
   useEffect(() => {
     contactApi.list({ status: 'opted_out', limit: 1 })
       .then(r => setOptedOutCount(r.data.pagination?.total || 0))
@@ -168,6 +173,27 @@ export default function ContactsPage() {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const applyBulkAssign = async (mode: 'add' | 'remove') => {
+    if (!showBulkAssign || bulkIds.length === 0 || selectedIds.length === 0) return;
+    setBulkSaving(true);
+    try {
+      const res = await contactApi.bulkAssign({
+        ids: selectedIds,
+        [showBulkAssign]: bulkIds,
+        mode,
+      });
+      toast.success(res.data.message || 'Contacts updated');
+      setShowBulkAssign(null);
+      setBulkIds([]);
+      setSelectedIds([]);
+      fetchContacts();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || 'Failed to update contacts');
+    }
+    setBulkSaving(false);
   };
 
   const toggleSelectAll = () => {
@@ -409,6 +435,16 @@ export default function ContactsPage() {
             <button onClick={() => { setPage(1); setTagFilter(''); window.history.replaceState(null, '', '/client/contacts'); }} className="hover:text-emerald-900"><X className="w-3 h-3" /></button>
           </span>
         )}
+        {selectedIds.length > 0 && (
+          <>
+            <Button variant="outline" icon={<TagIcon className="w-4 h-4" />} onClick={() => { setBulkIds([]); setShowBulkAssign('tags'); }}>
+              Tags ({selectedIds.length})
+            </Button>
+            <Button variant="outline" icon={<Users className="w-4 h-4" />} onClick={() => { setBulkIds([]); setShowBulkAssign('segments'); }}>
+              Group ({selectedIds.length})
+            </Button>
+          </>
+        )}
         {!isAgent && selectedIds.length > 0 && (
           <Button variant="danger" icon={<Trash2 className="w-4 h-4" />} onClick={handleBulkDelete} loading={deleting}>
             Delete {selectedIds.length} Selected
@@ -496,6 +532,35 @@ export default function ContactsPage() {
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={!!showBulkAssign}
+        onClose={() => setShowBulkAssign(null)}
+        title={showBulkAssign === 'segments' ? `Group / Segment for ${selectedIds.length} contacts` : `Tags for ${selectedIds.length} contacts`}
+      >
+        <div className="space-y-4">
+          <div className="flex gap-2 flex-wrap">
+            {(showBulkAssign === 'segments' ? segments : tags).length === 0 && (
+              <span className="text-xs text-gray-400">{showBulkAssign === 'segments' ? 'No segments yet' : 'No tags yet'}</span>
+            )}
+            {(showBulkAssign === 'segments' ? segments : tags).map((item) => (
+              <button
+                key={item._id}
+                type="button"
+                onClick={() => setBulkIds(prev => prev.includes(item._id) ? prev.filter(x => x !== item._id) : [...prev, item._id])}
+                className={`px-3 py-1 rounded-full text-xs border ${bulkIds.includes(item._id) ? 'bg-emerald-100 border-emerald-300 text-emerald-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setShowBulkAssign(null)}>Cancel</Button>
+            <Button variant="outline" loading={bulkSaving} onClick={() => applyBulkAssign('remove')}>Remove</Button>
+            <Button loading={bulkSaving} onClick={() => applyBulkAssign('add')}>Add</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal isOpen={showImport} onClose={() => setShowImport(false)} title="Import Contacts">
         <div className="space-y-4">

@@ -498,6 +498,14 @@ function ChatPageInner() {
   const [typingAgent, setTypingAgent] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  // WhatsApp-style composer: one line by default, grows with the text up to 10rem.
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [messageText]);
   const msgPageRef = useRef(1);
   const msgTotalPagesRef = useRef(1);
   const skipAutoScrollRef = useRef(false);
@@ -1948,7 +1956,7 @@ function ChatPageInner() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-4rem)] md:h-[calc(100vh-7rem)] -m-4 md:m-0 bg-white rounded-none md:rounded-xl border-0 md:border border-gray-200 overflow-hidden">
+    <div className="flex h-[calc(100svh-4rem)] md:h-[calc(100vh-7rem)] -m-4 md:m-0 bg-white rounded-none md:rounded-xl border-0 md:border border-gray-200 overflow-hidden">
       {/* Conversation List */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-gray-200 flex flex-col ${selectedConv ? 'hidden md:flex' : 'flex'}`}>
         <div className="p-4 border-b border-gray-200 space-y-3">
@@ -2167,20 +2175,20 @@ function ChatPageInner() {
           <div className="border-b border-gray-200 bg-white">
             {/* Row 1: Contact info + quick utility icons */}
             <div className="px-4 py-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0 shrink-0 max-w-[55%] sm:max-w-none">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                 <button onClick={() => setSelectedConv(null)} className="md:hidden text-gray-500 mr-1">
                   <X className="w-5 h-5" />
                 </button>
                 <ContactAvatar conv={selectedConv} gradient size={40} />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 min-w-0 overflow-hidden">
                     <p className="text-sm font-semibold text-gray-900 truncate">{getContactName(selectedConv)}</p>
                     <Badge variant={selectedConv.status === 'active' ? 'success' : selectedConv.status === 'resolved' ? 'info' : 'warning'}>
                       {selectedConv.status}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <p className="text-xs text-gray-500">{getContactSubtitle(selectedConv)}</p>
+                  <div className="flex flex-wrap items-center gap-x-2 min-w-0">
+                    <p className="text-xs text-gray-500 truncate max-w-full">{getContactSubtitle(selectedConv)}</p>
                     <WindowTimer messages={messages} channel={(selectedConv as unknown as { channel?: string })?.channel || 'whatsapp'} />
                     {presence && (selectedConv as unknown as { channel?: string })?.channel === 'whatsapp_qr' && (
                       presence.online
@@ -2193,7 +2201,7 @@ function ChatPageInner() {
                 </div>
               </div>
               {/* Utility icons row */}
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide min-w-0">
+              <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0 max-w-[42%] sm:max-w-none">
                 <div className="relative" ref={stageMenuRef}>
                   <button
                     onClick={(e) => {
@@ -2205,7 +2213,7 @@ function ChatPageInner() {
                     title="Assign stage"
                   >
                     <GitBranch className="w-4 h-4" />
-                    <span className="text-[9px] mt-0.5 font-medium">Stage</span>
+                    <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Stage</span>
                   </button>
                   {stageMenu && (
                     <div className="fixed z-50 bg-white border rounded-xl shadow-lg py-1 w-48 max-h-64 overflow-y-auto" style={{ top: stageMenuPos.top, right: stageMenuPos.right }}>
@@ -2249,7 +2257,7 @@ function ChatPageInner() {
                     title="Assign labels"
                   >
                     <TagIcon className="w-4 h-4" />
-                    <span className="text-[9px] mt-0.5 font-medium">Labels</span>
+                    <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Labels</span>
                   </button>
                   {labelMenu && (
                     <div className="fixed z-50 bg-white border rounded-xl shadow-lg py-1 w-48 max-h-64 overflow-y-auto" style={{ top: labelMenuPos.top, right: labelMenuPos.right }}>
@@ -2274,16 +2282,16 @@ function ChatPageInner() {
                 {isMsgChat && (
                 <button onClick={handleOpenPay} className="flex flex-col items-center justify-center px-2 py-1 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-all" title="Send payment link">
                   <IndianRupee className="w-4 h-4" />
-                  <span className="text-[9px] mt-0.5 font-medium">Pay</span>
+                  <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Pay</span>
                 </button>
                 )}
                 <button onClick={openApptModal} className="flex flex-col items-center justify-center px-2 py-1 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-all" title="Book an appointment for this contact">
                   <Calendar className="w-4 h-4" />
-                  <span className="text-[9px] mt-0.5 font-medium">Appt</span>
+                  <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Appt</span>
                 </button>
                 <button onClick={handleOpenNotes} className="flex flex-col items-center justify-center px-2 py-1 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-50 transition-all" title="Notes & reminders">
                   <StickyNote className="w-4 h-4" />
-                  <span className="text-[9px] mt-0.5 font-medium">Notes</span>
+                  <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Notes</span>
                 </button>
                 <button
                   onClick={() => { setInChatSearch(!inChatSearch); setInChatQuery(''); setMatchIdx(0); }}
@@ -2291,7 +2299,7 @@ function ChatPageInner() {
                   title="Search in this chat"
                 >
                   <Search className="w-4 h-4" />
-                  <span className="text-[9px] mt-0.5 font-medium">Search</span>
+                  <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Search</span>
                 </button>
                 <div className="relative">
                   <button
@@ -2300,7 +2308,7 @@ function ChatPageInner() {
                     title="Export this chat"
                   >
                     <Download className="w-4 h-4" />
-                    <span className="text-[9px] mt-0.5 font-medium">Export</span>
+                    <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Export</span>
                   </button>
                   {exportMenu === 'chat' && (
                     <div className="absolute right-0 top-full mt-1 z-20 bg-white border rounded-xl shadow-lg py-1 w-28">
@@ -2320,7 +2328,7 @@ function ChatPageInner() {
                   title="Call this contact yourself (uses your microphone)"
                 >
                   <Phone className="w-4 h-4" />
-                  <span className="text-[9px] mt-0.5 font-medium">Call</span>
+                  <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Call</span>
                 </button>
                 <button
                   onClick={handleAiCall}
@@ -2329,7 +2337,7 @@ function ChatPageInner() {
                   title="AI calls the customer and talks to them"
                 >
                   <PhoneCall className="w-4 h-4" />
-                  <span className="text-[9px] mt-0.5 font-medium">AI Call</span>
+                  <span className="hidden sm:block text-[9px] mt-0.5 font-medium">AI Call</span>
                 </button>
                 </>
                 )}
@@ -2711,7 +2719,7 @@ function ChatPageInner() {
                 </button>
               </div>
             ) : (
-            <div className="flex items-end gap-2">
+            <div className="flex items-end gap-1 sm:gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2757,6 +2765,10 @@ function ChatPageInner() {
                       <div className="w-8 h-8 rounded-full bg-yellow-100 flex items-center justify-center"><Smile className="w-4 h-4 text-yellow-600" /></div>
                       Sticker
                     </button>
+                    <button onClick={() => { setScheduleMode(true); setShowAttachMenu(false); }} className="sm:hidden w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 text-sm text-gray-700">
+                      <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center"><Calendar className="w-4 h-4 text-blue-600" /></div>
+                      Schedule message
+                    </button>
                     <div className="border-t border-gray-100 my-1" />
                     <button onClick={() => { setShowQuickReplies(true); setShowAttachMenu(false); }} className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 text-sm text-gray-700">
                       <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center"><Zap className="w-4 h-4 text-emerald-600" /></div>
@@ -2782,8 +2794,9 @@ function ChatPageInner() {
                 )}
               </div>
 
-              <div className="flex-1 relative">
+              <div className="flex-1 relative min-w-0">
                 <textarea
+                  ref={composerRef}
                   value={messageText}
                   onChange={(e) => {
                     setMessageText(e.target.value);
@@ -2794,10 +2807,10 @@ function ChatPageInner() {
                   }}
                   placeholder="Type a message..."
                   rows={1}
-                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  className="w-full px-4 py-3 rounded-2xl border border-gray-200 bg-gray-50 text-base sm:text-sm leading-5 resize-none min-h-[44px] max-h-40 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
               </div>
-              <div className="relative">
+              <div className="relative hidden sm:block">
                 {showEmoji && (
                   <div className="absolute bottom-12 right-0 z-30 bg-white border border-gray-200 rounded-xl shadow-lg p-2 w-64 max-h-48 overflow-y-auto">
                     <div className="grid grid-cols-8 gap-0.5">
@@ -2811,7 +2824,7 @@ function ChatPageInner() {
                   <Smile className="w-5 h-5" />
                 </button>
               </div>
-              <div className="relative">
+              <div className="relative hidden sm:block">
                 {showStickers && (
                   <div className="absolute bottom-12 right-0 z-30 bg-white border border-gray-200 rounded-xl shadow-lg p-2 w-72 max-h-72 overflow-y-auto">
                     <div className="flex items-center justify-between px-1 pb-2 mb-1 border-b border-gray-100">
@@ -2853,7 +2866,7 @@ function ChatPageInner() {
                   <button onClick={() => setScheduleMode(false)} className="p-2 text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
                 </div>
               )}
-              <button onClick={() => setScheduleMode(!scheduleMode)} className={`p-2 rounded-lg hover:bg-gray-50 ${scheduleMode ? 'text-blue-600' : 'text-gray-400 hover:text-gray-600'}`} title="Schedule message">
+              <button onClick={() => setScheduleMode(!scheduleMode)} className={`hidden sm:block p-2 rounded-lg hover:bg-gray-50 ${scheduleMode ? 'text-blue-600' : 'text-gray-400 hover:text-gray-600'}`} title="Schedule message">
                 <Calendar className="w-5 h-5" />
               </button>
               {recording ? (

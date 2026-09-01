@@ -34,8 +34,31 @@ export default function FacebookLeadsPage() {
     setSubmitting(true);
 
     setSyncing(true);
-    try { await facebookLeadApi.syncLeads(); toast.success('Synced'); fetch(); } catch { toast.error('Failed to sync'); } finally { setSubmitting(false); }
+    try {
+      const r = await facebookLeadApi.syncLeads();
+      toast.success(r.data?.message || 'Synced');
+      fetch();
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: string } } };
+      toast.error(err.response?.data?.message || 'Failed to sync', { duration: 8000 });
+    } finally { setSubmitting(false); }
     setSyncing(false);
+  };
+
+  const handleExport = () => {
+    if (leads.length === 0) { toast.error('No leads to export'); return; }
+    const rows = [['Name', 'Email', 'Phone', 'Ad Campaign', 'Form', 'Status', 'Date']];
+    leads.forEach(l => rows.push([
+      l.name || '', l.email || '', l.phone || '', l.adName || '', l.formName || '', l.status || '',
+      new Date(l.createdAt).toLocaleString(),
+    ]));
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `facebook-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const stats = {
@@ -64,7 +87,7 @@ export default function FacebookLeadsPage() {
         <p className="text-sm mt-1">Sync Facebook Lead Ads directly into your contacts</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={() => toast.success('Export started')}>Export</Button>
+          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={handleExport}>Export</Button>
           <Button icon={<RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />} onClick={handleSync} loading={syncing}>Sync Leads</Button>
         </div>
       </div>

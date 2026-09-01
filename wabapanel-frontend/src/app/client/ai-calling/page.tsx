@@ -3,6 +3,8 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Phone, PhoneCall, Trash2, Edit, Save, RefreshCw, ToggleLeft, ToggleRight, Star, Download, History } from 'lucide-react';
 import { aiCallingApi, aiSettingsApi, tagApi } from '@/lib/api';
 import { useCall } from '@/contexts/CallProvider';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
@@ -36,6 +38,7 @@ export default function AICallingPage() {
   const [agents, setAgents] = useState<AIAgent[]>([]);
   const [aiCallingEnabled, setAiCallingEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
+  const allowance = usePlanAllowance('aiCallingAgents');
   const [showCreate, setShowCreate] = useState(false);
   const [editAgent, setEditAgent] = useState<AIAgent | null>(null);
   const [callPhone, setCallPhone] = useState('');
@@ -56,14 +59,14 @@ export default function AICallingPage() {
   };
   useEffect(() => { fetchHistory(); }, []);
 
-  const [ct, setCt] = useState<{ mode: string; tags: string[]; excludeTags: string[] }>({ mode: 'manual', tags: [], excludeTags: [] });
+  const [ct, setCt] = useState<{ mode: string; tags: string[]; excludeTags: string[]; enabled: boolean }>({ mode: 'manual', tags: [], excludeTags: [], enabled: true });
   const [allTags, setAllTags] = useState<{ _id: string; name: string; color?: string }[]>([]);
   const [ctSaving, setCtSaving] = useState(false);
 
   useEffect(() => {
     aiSettingsApi.get().then(r => {
       const t = r.data.data?.callTargeting;
-      if (t) setCt({ mode: t.mode || 'manual', tags: t.tags || [], excludeTags: t.excludeTags || [] });
+      if (t) setCt({ mode: t.mode || 'manual', tags: t.tags || [], excludeTags: t.excludeTags || [], enabled: t.enabled !== false });
       const rc = r.data.data?.callRecording;
       if (rc) setRec({ enabled: rc.enabled !== false, autoDeleteDays: rc.autoDeleteDays || 0 });
     }).catch(() => {});
@@ -93,16 +96,22 @@ export default function AICallingPage() {
   const fetchAiCallingStatus = async () => {
     try {
       const res = await aiSettingsApi.get();
-      setAiCallingEnabled(res.data?.data?.callTargeting?.mode === 'all');
+      setAiCallingEnabled(res.data?.data?.callTargeting?.enabled !== false);
     } catch {}
   };
+  // The switch is a master on/off: it keeps the chosen targeting mode and tags intact,
+  // so turning AI calling back on does not lose the workspace's targeting setup.
   const toggleAiCalling = async () => {
+    const next = !aiCallingEnabled;
     try {
-      const newMode = aiCallingEnabled ? 'none' : 'all';
-      await aiSettingsApi.update({ callTargeting: { mode: newMode } });
-      setAiCallingEnabled(!aiCallingEnabled);
-      toast.success(aiCallingEnabled ? 'AI Calling OFF' : 'AI Calling ON');
-    } catch { toast.error('Failed to toggle'); }
+      await aiSettingsApi.update({ callTargeting: { ...ct, enabled: next } });
+      setCt(prev => ({ ...prev, enabled: next }));
+      setAiCallingEnabled(next);
+      toast.success(next ? 'AI Calling ON' : 'AI Calling OFF');
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: string } } };
+      toast.error(err.response?.data?.message || 'Failed to toggle', { duration: 8000 });
+    }
   };
   const fetchAgents = () => {
     aiCallingApi.getAgents().then(r => setAgents(r.data.data || []))
@@ -330,7 +339,7 @@ export default function AICallingPage() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-gray-900 flex items-center gap-2">
-                    {agent.name}
+                    {agent.name}{!allowance.isAllowed(agent._id) && <PlanLimitBadge />}
                     {agent.isDefault && <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full flex items-center gap-1"><Star className="w-3 h-3" /> Default</span>}
                   </h3>
                   <p className="text-sm text-gray-500">{agent.description || 'No description'}</p>
@@ -492,6 +501,14 @@ export default function AICallingPage() {
                       className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="API key for selected voice provider" />
                   </div>
                 </div>
+              )}
+              {(['sarvam', 'elevenlabs', 'cartesia', 'google', 'azure'].includes(editAgent?.voiceProvider || form.voiceProvider)) && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                  This provider only supplies the <b>voice</b>. The AI brain still needs a realtime model: either an OpenAI
+                  key (<b>sk-…</b>) in AI Settings, or fill the <b>AI Calling — voice</b> Azure realtime fields
+                  (Endpoint + Deployment + Key) on the AI Settings page. Without one of those the call rings on your phone
+                  instead of the AI.
+                </p>
               )}
               {(['groq_sarvam'].includes(editAgent?.voiceProvider || form.voiceProvider)) && (
                 <div>

@@ -8,7 +8,9 @@ import Modal from '@/components/ui/Modal';
 import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
 import Select from '@/components/ui/Select';
-import { keywordApi, uploadApi } from '@/lib/api';
+import { keywordApi, uploadApi, templateApi, botFlowApi, automationApi } from '@/lib/api';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 interface Keyword {
@@ -18,6 +20,8 @@ interface Keyword {
   responseType: string;
   responseText: string;
   responseTemplate?: { _id: string; name: string };
+  botFlow?: { _id: string; name: string };
+  automation?: { _id: string; name: string };
   responseMedia?: { type: string; url: string; caption: string };
   status: string;
   priority: number;
@@ -34,11 +38,16 @@ export default function KeywordsPage() {
     keyword: '', matchType: 'contains', responseType: 'text',
     responseText: '', priority: 0,
     responseMedia: { type: 'sticker', url: '', caption: '' },
+    responseTemplate: '', botFlow: '', automation: '',
   });
+  const [templates, setTemplates] = useState<{ _id: string; name: string; language?: string; status?: string }[]>([]);
+  const [flows, setFlows] = useState<{ _id: string; name: string }[]>([]);
+  const [automations, setAutomations] = useState<{ _id: string; name: string }[]>([]);
   const [kwUploading, setKwUploading] = useState(false);
   const kwFileRef = React.useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const allowance = usePlanAllowance('messageBots');
 
   const fetchKeywords = () => {
     keywordApi.getKeywords()
@@ -48,6 +57,12 @@ export default function KeywordsPage() {
   };
 
   useEffect(() => { fetchKeywords(); }, []);
+
+  useEffect(() => {
+    templateApi.list({ limit: 200 }).then(r => setTemplates(r.data.data || [])).catch(() => {});
+    botFlowApi.list().then(r => setFlows(r.data.data || [])).catch(() => {});
+    automationApi.list().then(r => setAutomations(r.data.data || [])).catch(() => {});
+  }, []);
 
   const handleKwUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -72,6 +87,9 @@ export default function KeywordsPage() {
     if (!form.keyword.trim()) { toast.error('Keyword is required'); return; }
     if (form.responseType === 'text' && !form.responseText.trim()) { toast.error('Response text is required'); setSubmitting(false); return; }
     if (form.responseType === 'media' && !form.responseMedia.url) { toast.error('Please upload a sticker/media file'); setSubmitting(false); return; }
+    if (form.responseType === 'template' && !form.responseTemplate) { toast.error('Please select a template'); setSubmitting(false); return; }
+    if (form.responseType === 'flow' && !form.botFlow) { toast.error('Please select a bot flow'); setSubmitting(false); return; }
+    if (form.responseType === 'automation' && !form.automation) { toast.error('Please select an automation'); setSubmitting(false); return; }
     try {
       if (editItem) {
         await keywordApi.updateKeyword(editItem._id, form);
@@ -86,7 +104,7 @@ export default function KeywordsPage() {
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
       toast.error(error.response?.data?.message || 'Failed');
-    }
+    } finally { setSubmitting(false); }
   };
 
   const toggleStatus = async (kw: Keyword) => {
@@ -124,6 +142,9 @@ export default function KeywordsPage() {
         url: kw.responseMedia?.url || '',
         caption: kw.responseMedia?.caption || '',
       },
+      responseTemplate: kw.responseTemplate?._id || '',
+      botFlow: kw.botFlow?._id || '',
+      automation: kw.automation?._id || '',
     });
     setShowModal(true);
   };
@@ -140,6 +161,7 @@ export default function KeywordsPage() {
     { key: 'keyword', title: 'Keyword', render: (k: Keyword) => (
       <div>
         <span className="font-semibold text-gray-900">{k.keyword}</span>
+        {!allowance.isAllowed(k._id) && <PlanLimitBadge />}
         <p className="text-xs text-gray-400 mt-0.5">{k.matchType === 'exact' ? 'Exact match' : k.matchType === 'contains' ? 'Contains' : 'Starts with'}</p>
       </div>
     )},
@@ -213,7 +235,7 @@ export default function KeywordsPage() {
         </div>
         <Button icon={<Plus className="w-4 h-4" />} onClick={() => {
           setEditItem(null);
-          setForm({ keyword: '', matchType: 'contains', responseType: 'text', responseText: '', priority: 0, responseMedia: { type: 'sticker', url: '', caption: '' } });
+          setForm({ keyword: '', matchType: 'contains', responseType: 'text', responseText: '', priority: 0, responseMedia: { type: 'sticker', url: '', caption: '' }, responseTemplate: '', botFlow: '', automation: '' });
           setShowModal(true);
         }}>Add Keyword</Button>
       </div>
@@ -227,8 +249,26 @@ export default function KeywordsPage() {
             <Select label="Match Type" value={form.matchType} onChange={e => setForm({ ...form, matchType: e.target.value })}
               options={[{ value: 'exact', label: 'Exact Match' }, { value: 'contains', label: 'Contains' }, { value: 'starts_with', label: 'Starts With' }]} />
             <Select label="Response Type" value={form.responseType} onChange={e => setForm({ ...form, responseType: e.target.value })}
-              options={[{ value: 'text', label: 'Text Message' }, { value: 'media', label: 'Sticker / Media' }, { value: 'template', label: 'Template' }, { value: 'automation', label: 'Trigger Automation' }]} />
+              options={[{ value: 'text', label: 'Text Message' }, { value: 'media', label: 'Sticker / Media' }, { value: 'template', label: 'Template' }, { value: 'flow', label: 'Bot Flow' }, { value: 'automation', label: 'Trigger Automation' }]} />
           </div>
+          {form.responseType === 'template' && (
+            <div>
+              <Select label="Template" value={form.responseTemplate} onChange={e => setForm({ ...form, responseTemplate: e.target.value })}
+                options={[{ value: '', label: templates.length ? 'Select a template...' : 'No templates found - sync from Templates page' }, ...templates.map(t => ({ value: t._id, label: `${t.name}${t.language ? ` (${t.language})` : ''}${t.status && t.status !== 'approved' ? ` - ${t.status}` : ''}` }))]} />
+              <p className="text-xs text-gray-400 mt-1">Only WhatsApp-approved templates can be delivered.</p>
+            </div>
+          )}
+          {form.responseType === 'flow' && (
+            <div>
+              <Select label="Bot Flow" value={form.botFlow} onChange={e => setForm({ ...form, botFlow: e.target.value })}
+                options={[{ value: '', label: flows.length ? 'Select a flow...' : 'No bot flows found' }, ...flows.map(f => ({ value: f._id, label: f.name }))]} />
+              <p className="text-xs text-gray-400 mt-1">The selected flow starts from its first node when this keyword matches.</p>
+            </div>
+          )}
+          {form.responseType === 'automation' && (
+            <Select label="Automation" value={form.automation} onChange={e => setForm({ ...form, automation: e.target.value })}
+              options={[{ value: '', label: automations.length ? 'Select an automation...' : 'No automations found' }, ...automations.map(a => ({ value: a._id, label: a.name }))]} />
+          )}
           {form.responseType === 'text' && (
             <Textarea label="Response Text" value={form.responseText} onChange={e => setForm({ ...form, responseText: e.target.value })} rows={4} placeholder="Type the auto-reply message..." required />
           )}

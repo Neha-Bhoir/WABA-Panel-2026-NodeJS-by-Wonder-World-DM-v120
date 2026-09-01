@@ -1,7 +1,10 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Edit, FormInput, Copy, Eye, ArrowLeft, ClipboardList, X } from 'lucide-react';
+import { Plus, Trash2, Edit, FormInput, Copy, Eye, ArrowLeft, ClipboardList, X, LayoutGrid } from 'lucide-react';
 import { formApi } from '@/lib/api';
+import FormLibrary, { LibraryTemplate } from '@/components/forms/FormLibrary';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 interface FormField {
@@ -37,7 +40,9 @@ const genId = () => `field_${Date.now()}_${Math.random().toString(36).substr(2, 
 export default function FormsPage() {
   const [forms, setForms] = useState<FormItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const allowance = usePlanAllowance('whatsappForms');
   const [showModal, setShowModal] = useState(false);
+  const [showLibrary, setShowLibrary] = useState(false);
   const [editForm, setEditForm] = useState<FormItem | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
 
@@ -126,6 +131,20 @@ export default function FormsPage() {
     setShowModal(true);
   };
 
+  const openTemplate = (t: LibraryTemplate) => {
+    setEditForm(null);
+    setFormData({
+      name: t.name,
+      description: t.description,
+      fields: t.fields.map((f, i) => ({
+        id: f.id || genId(), label: f.label, type: f.type, required: f.required,
+        placeholder: f.placeholder || '', options: f.options || [], order: i,
+      })),
+    });
+    setShowLibrary(false);
+    setShowModal(true);
+  };
+
   const openEdit = (f: FormItem) => {
     setEditForm(f);
     setFormData({
@@ -157,6 +176,16 @@ export default function FormsPage() {
     navigator.clipboard.writeText(`${window.location.origin}/form/${id}`);
     toast.success('Form link copied!');
   };
+
+  if (showLibrary && !showModal) {
+    return (
+      <FormLibrary
+        onBack={() => setShowLibrary(false)}
+        onCreated={() => { setShowLibrary(false); fetchForms(); }}
+        onCustomize={openTemplate}
+      />
+    );
+  }
 
   // Responses View
   if (showResponses) {
@@ -238,9 +267,14 @@ export default function FormsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Lead Gen Forms</h1>
           <p className="text-gray-500 text-sm mt-1">Create forms to collect customer information via WhatsApp or web link</p>
         </div>
-        <button onClick={openNew} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 text-sm font-medium">
-          <Plus className="w-4 h-4" /> Create Form
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setShowLibrary(true)} className="flex items-center gap-2 px-4 py-2.5 border border-emerald-200 text-emerald-700 bg-emerald-50 rounded-xl hover:bg-emerald-100 text-sm font-medium">
+            <LayoutGrid className="w-4 h-4" /> Form Library
+          </button>
+          <button onClick={openNew} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 text-sm font-medium">
+            <Plus className="w-4 h-4" /> Create Form
+          </button>
+        </div>
       </div>
 
       {!loading && forms.length > 0 && (
@@ -264,10 +298,15 @@ export default function FormsPage() {
         <div className="bg-white rounded-xl border p-12 text-center">
           <FormInput className="w-16 h-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-lg font-medium text-gray-500">No forms created yet</h3>
-          <p className="text-sm text-gray-400 mt-1">Create your first lead gen form to start collecting data</p>
-          <button onClick={openNew} className="mt-4 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm hover:bg-emerald-700">
-            <Plus className="w-4 h-4 inline mr-1" /> Create Form
-          </button>
+          <p className="text-sm text-gray-400 mt-1">Pick a ready-made form from the library, or build your own from scratch</p>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            <button onClick={() => setShowLibrary(true)} className="px-4 py-2 border border-emerald-200 text-emerald-700 bg-emerald-50 rounded-lg text-sm hover:bg-emerald-100">
+              <LayoutGrid className="w-4 h-4 inline mr-1" /> Browse Form Library
+            </button>
+            <button onClick={openNew} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm hover:bg-emerald-700">
+              <Plus className="w-4 h-4 inline mr-1" /> Create Form
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -277,7 +316,7 @@ export default function FormsPage() {
                 <div className="flex items-start gap-2 min-w-0">
                   <input type="checkbox" checked={selectedIds.includes(f._id)} onChange={() => toggleSelect(f._id)} className="mt-1 w-4 h-4 accent-red-500 cursor-pointer shrink-0" />
                   <div>
-                    <h3 className="font-semibold text-gray-900">{f.name}</h3>
+                    <h3 className="font-semibold text-gray-900">{f.name}{!allowance.isAllowed(f._id) && <PlanLimitBadge />}</h3>
                     <p className="text-xs text-gray-500 mt-0.5">{f.fields?.length || 0} fields</p>
                   </div>
                 </div>

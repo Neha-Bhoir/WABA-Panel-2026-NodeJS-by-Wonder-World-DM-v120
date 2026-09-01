@@ -12,6 +12,8 @@ import Badge from '@/components/ui/Badge';
 import Select from '@/components/ui/Select';
 import { botFlowApi, tagApi, crmApi, formApi, trackedLinkApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 interface FlowNode { id: string; name?: string; type?: string; text?: string }
@@ -54,6 +56,7 @@ export default function BotFlowsPage() {
   const { currentWorkspace } = useAuthStore();
   const [flows, setFlows] = useState<BotFlow[]>([]);
   const [loading, setLoading] = useState(true);
+  const allowance = usePlanAllowance('botFlows');
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
@@ -170,7 +173,9 @@ export default function BotFlowsPage() {
   };
 
   const columns = [
-    { key: 'name', title: 'Title', render: (f: BotFlow) => <span className="font-medium text-sm">{f.name}</span> },
+    { key: 'name', title: 'Title', render: (f: BotFlow) => (
+      <span className="font-medium text-sm">{f.name}{!allowance.isAllowed(f._id) && <PlanLimitBadge />}</span>
+    ) },
     { key: 'trigger', title: 'Start Trigger Keywords', render: (f: BotFlow) => (
       <div className="flex flex-wrap gap-1">
         {(f.triggerKeywords || []).length ? f.triggerKeywords.map((k, i) => <Badge key={i} variant="info">{k}</Badge>) : <span className="text-xs text-gray-400">—</span>}

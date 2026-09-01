@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import useBranding from '@/lib/useBranding';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -20,6 +20,17 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
   const brand = useBranding();
+  const [referralCode, setReferralCode] = useState('');
+
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get('ref');
+    if (ref) {
+      localStorage.setItem('affiliateRef', ref);
+      setReferralCode(ref);
+    } else {
+      setReferralCode(localStorage.getItem('affiliateRef') || '');
+    }
+  }, []);
 
   const startGoogleSignup = () => {
     const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'https://api.wabapanel.com/api').replace(/\/$/, '');
@@ -34,7 +45,8 @@ export default function RegisterPage() {
     }
     setLoading(true);
     try {
-      const needsVerification = await register(name, email, password);
+      const needsVerification = await register(name, email, password, referralCode);
+      localStorage.removeItem('affiliateRef');
       if (needsVerification) {
         setVerificationSent(true);
         return;
@@ -71,6 +83,11 @@ export default function RegisterPage() {
             </div>
           ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {referralCode && (
+              <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">
+                Referred by partner code <strong>{referralCode}</strong>
+              </p>
+            )}
             <Input label="Full Name" placeholder="Enter your name" value={name} onChange={(e) => setName(e.target.value)} required icon={<User className="w-4 h-4" />} />
             <Input label="Email" type="email" placeholder="Enter your email" value={email} onChange={(e) => setEmail(e.target.value)} required icon={<Mail className="w-4 h-4" />} />
             <Input label="Password" type="password" placeholder="Create a password" value={password} onChange={(e) => setPassword(e.target.value)} required icon={<Lock className="w-4 h-4" />} />

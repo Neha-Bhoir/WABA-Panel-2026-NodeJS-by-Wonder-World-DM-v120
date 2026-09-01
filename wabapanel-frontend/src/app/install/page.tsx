@@ -21,11 +21,15 @@ export default function InstallPage() {
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [requiresLicenseKey, setRequiresLicenseKey] = useState(false);
+  const [licenseKey, setLicenseKey] = useState('');
 
   useEffect(() => {
+    const key = new URLSearchParams(window.location.search).get('key');
+    if (key) setLicenseKey(key);
     fetch(`${API}/install/status`)
       .then((r) => r.json())
-      .then((d) => setInstalled(!!d.installed))
+      .then((d) => { setInstalled(!!d.installed); setRequiresLicenseKey(!!d.requiresLicenseKey); })
       .catch(() => setInstalled(false))
       .finally(() => setLoading(false));
   }, []);
@@ -38,6 +42,7 @@ export default function InstallPage() {
       if (!/^\S+@\S+\.\S+$/.test(adminEmail)) return setError('Please enter a valid admin email.');
       if (adminPassword.length < 6) return setError('Password must be at least 6 characters.');
       if (adminPassword !== confirmPassword) return setError('Passwords do not match.');
+      if (requiresLicenseKey && !licenseKey.trim()) return setError('Please enter your license key.');
     }
     setStep((s) => (Math.min(3, s + 1) as Step));
   };
@@ -50,7 +55,7 @@ export default function InstallPage() {
       const res = await fetch(`${API}/install/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ siteName, adminName, adminEmail, adminPassword }),
+        body: JSON.stringify({ siteName, adminName, adminEmail, adminPassword, licenseKey: licenseKey.trim() }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Installation failed.');
@@ -144,6 +149,13 @@ export default function InstallPage() {
                       <label className="block text-sm font-medium text-gray-700 mb-1">Confirm password</label>
                       <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none" />
                     </div>
+                    {requiresLicenseKey && (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">License key</label>
+                        <input value={licenseKey} onChange={(e) => setLicenseKey(e.target.value)} placeholder="XXXX-XXXX-XXXXXXXX-XXXXXXXX" className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-emerald-400 outline-none" />
+                        <p className="text-xs text-gray-500 mt-1">This panel already has a license activated. Enter the same key to prove ownership.</p>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

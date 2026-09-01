@@ -35,6 +35,8 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
     const r = (user as unknown as { role?: string })?.role;
     if (r === 'admin' || r === 'super_admin') {
       router.replace('/admin/dashboard');
+    } else if (r === 'partner') {
+      router.replace('/partner/dashboard');
     }
   }, [isLoading, isAuthenticated, user, router]);
 
@@ -64,7 +66,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
   // Admins are redirected away (above) — render nothing to avoid a flash of client UI
   {
     const r = (user as unknown as { role?: string })?.role;
-    if (r === 'admin' || r === 'super_admin') return null;
+    if (r === 'admin' || r === 'super_admin' || r === 'partner') return null;
   }
 
   // License not active — show locked screen

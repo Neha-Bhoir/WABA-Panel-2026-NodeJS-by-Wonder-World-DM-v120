@@ -129,10 +129,12 @@ export default function PageHelp() {
   const base = pathname.split('?')[0];
   const help = HELP[base] || HELP[base.replace(/\/$/, '')];
   if (!help) return null;
+  // The chat composer sits at the bottom on phones, so the bubble moves up there.
+  const liftedOnMobile = base.startsWith('/client/chat');
   return (
     <>
       <button onClick={() => setOpen(!open)} title="Page guide"
-        className="fixed bottom-5 right-5 z-40 w-10 h-10 rounded-full bg-emerald-600 text-white shadow-lg hover:bg-emerald-700 flex items-center justify-center">
+        className={`fixed ${liftedOnMobile ? 'bottom-24 sm:bottom-5' : 'bottom-5'} right-5 z-40 w-10 h-10 rounded-full bg-emerald-600 text-white shadow-lg hover:bg-emerald-700 flex items-center justify-center`}>
         <HelpCircle className="w-5 h-5" />
       </button>
       {open && (

@@ -20,6 +20,7 @@ interface SystemSettings {
   limits: { maxFileSize: string; maxGroupSize: string; maxBroadcastSize: string; };
   wallet: { enabled: boolean; minTopUp: string; maxTopUp: string; };
   invoice: { companyName: string; address: string; gstin: string; phone: string; email: string; footerNote: string; };
+  planEnforcement: { expiredMode: string; };
 }
 
 const defaultSettings: SystemSettings = {
@@ -33,6 +34,7 @@ const defaultSettings: SystemSettings = {
   limits: { maxFileSize: '16', maxGroupSize: '256', maxBroadcastSize: '10000' },
   wallet: { enabled: true, minTopUp: '100', maxTopUp: '100000' },
   invoice: { companyName: '', address: '', gstin: '', phone: '', email: '', footerNote: '' },
+  planEnforcement: { expiredMode: 'free' },
 };
 
 const EMAIL_TEMPLATE_DEFS: { key: string; label: string; description: string; variables: string[] }[] = [
@@ -271,6 +273,22 @@ export default function AdminSettingsPage() {
           <Input label="Max Group Size" type="number" value={settings.limits.maxGroupSize} onChange={e => updateField('limits', 'maxGroupSize', e.target.value)} />
           <Input label="Max Broadcast Size" type="number" value={settings.limits.maxBroadcastSize} onChange={e => updateField('limits', 'maxBroadcastSize', e.target.value)} />
           <Button onClick={() => handleSave('limits')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
+        </div>
+      </Card>
+    )},
+    { key: 'planEnforcement', label: 'Plan Enforcement', content: (
+      <Card>
+        <div className="space-y-4 max-w-2xl">
+          <p className="text-sm text-gray-600">What happens to a client whose plan has expired (or was never assigned).</p>
+          <label className="flex items-start gap-3 text-sm border border-gray-200 rounded-lg p-3 cursor-pointer">
+            <input type="radio" name="expiredMode" checked={settings.planEnforcement.expiredMode !== 'block'} onChange={() => updateField('planEnforcement', 'expiredMode', 'free')} className="mt-1" />
+            <span><b>Downgrade to Free plan</b> (default) — the client can still log in and use the panel, but only with the Free plan&apos;s limits and modules.</span>
+          </label>
+          <label className="flex items-start gap-3 text-sm border border-gray-200 rounded-lg p-3 cursor-pointer">
+            <input type="radio" name="expiredMode" checked={settings.planEnforcement.expiredMode === 'block'} onChange={() => updateField('planEnforcement', 'expiredMode', 'block')} className="mt-1" />
+            <span><b>Block until renewal</b> — the client can log in and reach billing/renewal only; every other module returns &quot;plan expired&quot;.</span>
+          </label>
+          <Button onClick={() => handleSave('planEnforcement')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
         </div>
       </Card>
     )},

@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import useBranding from '@/lib/useBranding';
 import { usePathname } from 'next/navigation';
@@ -9,8 +9,10 @@ import {
   Languages, DollarSign, Percent, Mail, ChevronDown, ChevronRight, Menu, X, LogOut,
   Store, Bell,
   Search, Key, Download, PenSquare, Ticket, Megaphone, LifeBuoy, Activity, BookOpen, ToggleRight, Trash2,
+  Handshake, UserCheck, IndianRupee, Banknote, ShieldCheck, BarChart3,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
+import { adminPartnersApi } from '@/lib/api';
 
 const FacebookIcon = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -72,17 +74,45 @@ const navItems: NavItem[] = [
   { label: 'User Guide', icon: <BookOpen className="w-5 h-5" />, href: '/admin/user-guide' },
 ];
 
+// Premium add-on: only rendered when the affiliate module is licensed for this panel.
+const affiliateNav: NavItem = {
+  label: 'Affiliate Partners',
+  icon: <Handshake className="w-5 h-5" />,
+  children: [
+    { label: 'Dashboard', href: '/admin/affiliate-partners/dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { label: 'Partners', href: '/admin/affiliate-partners/partners', icon: <Users className="w-4 h-4" /> },
+    { label: 'Referrals', href: '/admin/affiliate-partners/referrals', icon: <UserCheck className="w-4 h-4" /> },
+    { label: 'Commissions', href: '/admin/affiliate-partners/commissions', icon: <IndianRupee className="w-4 h-4" /> },
+    { label: 'Withdraw Requests', href: '/admin/affiliate-partners/withdraw-requests', icon: <Banknote className="w-4 h-4" /> },
+    { label: 'KYC', href: '/admin/affiliate-partners/kyc', icon: <ShieldCheck className="w-4 h-4" /> },
+    { label: 'Announcements', href: '/admin/affiliate-partners/announcements', icon: <Megaphone className="w-4 h-4" /> },
+    { label: 'Reports', href: '/admin/affiliate-partners/reports', icon: <BarChart3 className="w-4 h-4" /> },
+    { label: 'Settings', href: '/admin/affiliate-partners/settings', icon: <Settings className="w-4 h-4" /> },
+  ],
+};
+
 export default function AdminSidebar() {
   const pathname = usePathname();
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const { logout, user } = useAuthStore();
+  const [affiliateLicensed, setAffiliateLicensed] = useState(false);
+
+  useEffect(() => {
+    adminPartnersApi.module()
+      .then((r) => setAffiliateLicensed(!!r.data.data?.licensed))
+      .catch(() => setAffiliateLicensed(false));
+  }, []);
+
+  const items = affiliateLicensed
+    ? navItems.flatMap((item) => (item.label === 'Vendors' ? [item, affiliateNav] : [item]))
+    : navItems;
 
   const q = menuQuery.trim().toLowerCase();
   const filteredNav = !q
-    ? navItems
-    : navItems
+    ? items
+    : items
         .map((sec) => ({
           ...sec,
           children: (sec.children || []).filter(

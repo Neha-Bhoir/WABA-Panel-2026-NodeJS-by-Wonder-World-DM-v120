@@ -45,6 +45,7 @@ interface LeadStats {
   openDeals: number; openValue: number;
   salesValue?: number; salesItems?: number;
   stageBreakdown?: { _id: string; name: string; color?: string; count: number }[];
+  noStageLeads?: number;
   agentBreakdown?: { _id: string; name: string; count: number }[];
   unassignedLeads?: number;
 }
@@ -280,8 +281,8 @@ export default function CallCenterPage() {
 
   const loadStats = useCallback(async () => {
     try { const r = await crmApi.callStats(); setStats(r.data.data); } catch { /* noop */ }
-    try { const r = await crmApi.leadStats(); setLeadStats(r.data.data); } catch { /* noop */ }
-  }, []);
+    try { const r = await crmApi.leadStats(tab === 'closed' ? 'true' : undefined); setLeadStats(r.data.data); } catch { /* noop */ }
+  }, [tab]);
 
   const load = useCallback(async (p: number) => {
     setLoading(true);
@@ -1064,6 +1065,13 @@ export default function CallCenterPage() {
               {s.name} · {s.count}
             </button>
           ))}
+          {(leadStats?.noStageLeads || 0) > 0 && (
+            <button onClick={() => setLeadStage(x => x === '__none__' ? '' : '__none__')}
+              className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-all ${leadStage === '__none__' ? 'bg-gray-700 text-white border-gray-700' : 'bg-gray-50 text-gray-600 border-gray-200 hover:shadow-sm'}`}
+              title="Leads that are not in any stage yet">
+              No Stage · {leadStats?.noStageLeads}
+            </button>
+          )}
           <button onClick={() => router.push('/client/stages')} className="text-xs text-gray-400 hover:text-emerald-600 underline ml-auto">Manage stages</button>
         </div>
       )}

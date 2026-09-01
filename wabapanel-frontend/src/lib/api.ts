@@ -29,6 +29,12 @@ api.interceptors.response.use(
         window.location.href = '/auth/login';
       }
     }
+    // Panel is in "block until renewal" mode and this plan has expired.
+    if (error.response?.status === 402 && error.response?.data?.code === 'PLAN_EXPIRED') {
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/client/billing')) {
+        window.location.href = '/client/billing?expired=1';
+      }
+    }
     return Promise.reject(error);
   }
 );
@@ -45,7 +51,7 @@ export const pushApi = {
 export const authApi = {
   login: (data: { email: string; password: string }) => api.post('/auth/login', data),
   adminLogin: (data: { email: string; password: string }) => api.post('/auth/admin/login', data),
-  register: (data: { name: string; email: string; password: string }) => api.post('/auth/register', data),
+  register: (data: { name: string; email: string; password: string; ref?: string }) => api.post('/auth/register', data),
   getMe: () => api.get('/auth/me'),
   updateProfile: (data: Partial<{ name: string; phone: string; avatar: string }>) => api.put('/auth/profile', data),
   changePassword: (data: { currentPassword: string; newPassword: string }) => api.put('/auth/change-password', data),
@@ -95,6 +101,9 @@ export const workspaceApi = {
   getWhatsAppSignupConfig: (id: string) => api.get(`/workspaces/${id}/whatsapp/embedded-signup/config`),
   refreshWhatsAppDetails: (id: string) => api.post(`/workspaces/${id}/whatsapp/refresh`),
   getWhatsAppHealth: (id: string) => api.get(`/workspaces/${id}/whatsapp/health`),
+  diagnoseWhatsApp: (id: string, fix = false) => api.get(`/workspaces/${id}/whatsapp/diagnose${fix ? '?fix=1' : ''}`),
+  getSendingLimits: (id: string) => api.get(`/workspaces/${id}/whatsapp/sending-limits`),
+  updateSendingLimits: (id: string, data: object) => api.put(`/workspaces/${id}/whatsapp/sending-limits`, data),
   embeddedSignup: (id: string, data: object) => api.post(`/workspaces/${id}/whatsapp/embedded-signup`, data),
   coexistenceSync: (id: string) => api.post(`/workspaces/${id}/whatsapp/coexistence-sync`),
   generateApiKey: (id: string) => api.post(`/workspaces/${id}/api-key`),
@@ -113,6 +122,8 @@ export const contactApi = {
   import: (formData: FormData) => api.post('/contacts/import', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   export: () => api.get('/contacts/export', { responseType: 'blob' }),
   bulkDelete: (ids: string[]) => api.post('/contacts/bulk-delete', { ids }),
+  bulkAssign: (data: { ids: string[]; tags?: string[]; segments?: string[]; mode?: 'add' | 'remove' }) =>
+    api.post('/contacts/bulk-assign', data),
 };
 
 // Segments
@@ -236,7 +247,7 @@ export const crmApi = {
   calls: (params?: { search?: string; status?: string; disposition?: string; direction?: string; from?: string; to?: string; page?: number }) => api.get('/crm/calls', { params }),
   leads: (params?: { search?: string; page?: number; dir?: string; from?: string; to?: string; tag?: string; stage?: string; closed?: string; valueMin?: string; valueMax?: string; reminder?: string; remindFrom?: string; remindTo?: string; agent?: string; sort?: string; sortBy?: string; sortDir?: string; callStatus?: string; aging?: string }) => api.get('/crm/leads', { params }),
   updateFollowup: (id: string, data: { contactedRemark?: string; contacted?: boolean }) => api.patch(`/crm/followups/${id}`, data),
-  leadStats: () => api.get('/crm/leads/stats', { params: { tzOffset: new Date().getTimezoneOffset() } }),
+  leadStats: (closed?: string) => api.get('/crm/leads/stats', { params: { tzOffset: new Date().getTimezoneOffset(), closed } }),
   leadAgents: () => api.get('/crm/lead-agents'),
   updateLeadComment: (contactId: string, comment: string) => api.patch(`/crm/leads/${contactId}/comment`, { comment }),
   closeLead: (contactId: string, reason: string) => api.patch(`/crm/leads/${contactId}/close`, { reason }),
@@ -296,6 +307,8 @@ export const formApi = {
   delete: (id: string) => api.delete(`/forms/${id}`),
   publishFlow: (id: string) => api.post(`/forms/${id}/publish-flow`),
   sendFlow: (id: string, conversationId: string) => api.post(`/forms/${id}/send-flow`, { conversationId }),
+  library: () => api.get('/forms/library'),
+  useTemplate: (templateId: string, data?: { name?: string }) => api.post(`/forms/library/${templateId}/use`, data || {}),
 };
 
 // Short Links
@@ -444,6 +457,11 @@ export const botFlowApi = {
   marketplace: () => api.get('/bot-flows/marketplace'),
   marketplaceItem: (id: string) => api.get(`/bot-flows/marketplace/${id}`),
   marketplaceInstall: (id: string, data: { name?: string }) => api.post(`/bot-flows/marketplace/${id}/install`, data),
+};
+
+// Which existing items the current plan still allows to be used.
+export const planAllowanceApi = {
+  get: () => api.get('/plan-allowance'),
 };
 
 export const keywordApi = {
@@ -640,6 +658,7 @@ export const adminApi = {
   getSubscriptions: (params?: Record<string, unknown>) => api.get('/admin/subscriptions', { params }),
   createSubscription: (data: object) => api.post('/admin/subscriptions', data),
   updateSubscription: (id: string, data: object) => api.put(`/admin/subscriptions/${id}`, data),
+  getFeatureCatalog: () => api.get('/admin/feature-catalog'),
   getFeatureControls: () => api.get('/admin/feature-controls'),
   updateFeatureControls: (vendorId: string, features: Record<string, boolean>) => api.put(`/admin/feature-controls/${vendorId}`, { features }),
   getVendorAiAssignments: () => api.get('/admin/vendor-ai'),
@@ -786,4 +805,62 @@ export const platformApi = {
   adminDeleteBackup: (name: string) => api.delete(`/platform/admin/backups/${name}`),
   adminHealth: () => api.get('/platform/admin/health'),
   adminHealthReport: (force?: boolean) => api.get('/platform/admin/health-report', { params: force ? { force: 1 } : {}, timeout: 120000 }),
+};
+
+// Affiliate Partners add-on -------------------------------------------------
+// Public state (used by the partner login/signup pages before any session)
+export const affiliatePublicApi = {
+  state: () => api.get('/public/affiliate'),
+  register: (data: { name: string; email: string; password: string; phone?: string; company?: string }) =>
+    api.post('/auth/partner-register', data),
+};
+
+// Partner Portal (/partner/*) — partner-only endpoints
+export const partnerApi = {
+  me: () => api.get('/partners/me'),
+  dashboard: (params?: { from?: string; to?: string }) => api.get('/partners/dashboard', { params }),
+  customers: (params?: { status?: string; from?: string; to?: string }) => api.get('/partners/customers', { params }),
+  conversions: (params?: { from?: string; to?: string }) => api.get('/partners/conversions', { params }),
+  commissions: (params?: { status?: string; type?: string; page?: number; limit?: number; from?: string; to?: string }) => api.get('/partners/commissions', { params }),
+  wallet: () => api.get('/partners/wallet'),
+  withdrawals: () => api.get('/partners/withdraw'),
+  requestWithdrawal: (amount: number) => api.post('/partners/withdraw', { amount }),
+  savePayoutDetails: (data: object) => api.put('/partners/payout-details', data),
+  kyc: () => api.get('/partners/kyc'),
+  submitKyc: (data: object) => api.post('/partners/kyc', data),
+  announcements: () => api.get('/partners/announcements'),
+  markAnnouncementsRead: (ids: string[]) => api.post('/partners/announcements/read', { ids }),
+  updateProfile: (data: { name?: string; phone?: string; avatar?: string }) => api.put('/partners/profile', data),
+};
+
+// Admin → Affiliate Partners
+export const adminPartnersApi = {
+  module: () => api.get('/admin/partners/module'),
+  settings: () => api.get('/admin/partners/settings'),
+  saveSettings: (data: object) => api.put('/admin/partners/settings', data),
+  list: (status?: string) => api.get('/admin/partners', { params: status ? { status } : {} }),
+  create: (data: { name: string; email: string; password: string; phone?: string; commissionRate?: number | null }) =>
+    api.post('/admin/partners', data),
+  summary: () => api.get('/admin/partners/summary'),
+  trends: (months?: number) => api.get('/admin/partners/trends', { params: months ? { months } : {} }),
+  referrals: (params?: { status?: string; partner?: string; page?: number; limit?: number }) =>
+    api.get('/admin/partners/referrals', { params }),
+  commissions: (params?: { status?: string; partner?: string; page?: number; limit?: number }) =>
+    api.get('/admin/partners/commissions', { params }),
+  reverseCommission: (id: string, note?: string) => api.post(`/admin/partners/commissions/${id}/reverse`, { note }),
+  withdrawals: (status?: string) => api.get('/admin/partners/withdrawals', { params: status ? { status } : {} }),
+  processWithdrawal: (id: string, data: { status: 'paid' | 'rejected'; reference?: string; adminNote?: string }) =>
+    api.put(`/admin/partners/withdrawals/${id}`, data),
+  kycQueue: (status?: string) => api.get('/admin/partners/kyc', { params: status ? { status } : {} }),
+  reviewKyc: (id: string, data: { status: 'approved' | 'rejected'; rejectionReason?: string }) =>
+    api.put(`/admin/partners/${id}/kyc`, data),
+  announcements: (params?: { type?: string; status?: string }) => api.get('/admin/partners/announcements', { params }),
+  createAnnouncement: (data: object) => api.post('/admin/partners/announcements', data),
+  updateAnnouncement: (id: string, data: object) => api.put(`/admin/partners/announcements/${id}`, data),
+  deleteAnnouncement: (id: string) => api.delete(`/admin/partners/announcements/${id}`),
+  get: (id: string) => api.get(`/admin/partners/${id}`),
+  update: (id: string, data: object) => api.put(`/admin/partners/${id}`, data),
+  walletAdjust: (id: string, data: { amount: number; description?: string }) =>
+    api.post(`/admin/partners/${id}/wallet-adjust`, data),
+  loginAsPartner: (id: string) => api.post(`/admin/partners/${id}/login-as`),
 };

@@ -71,13 +71,75 @@ export default function WhatsAppPage() {
   const [refreshing, setRefreshing] = useState(false);
   interface WaHealth {
     tokenValid: boolean;
-    phone: { display_phone_number?: string; verified_name?: string; quality_rating?: string; code_verification_status?: string; platform_type?: string; name_status?: string; messaging_limit_tier?: string; status?: string; throughput?: { level?: string } } | null;
+    phone: { display_phone_number?: string; verified_name?: string; quality_rating?: string; code_verification_status?: string; platform_type?: string; name_status?: string; new_name_status?: string; effective_name_status?: string; messaging_limit_tier?: string; status?: string; throughput?: { level?: string } } | null;
     waba: { id?: string; name?: string; account_review_status?: string; business_verification_status?: string; country?: string; ownership_type?: string; owner_business_info?: { id?: string; name?: string } } | null;
     fbAccount?: { id?: string; name?: string };
     errors: string[];
   }
   const [health, setHealth] = useState<WaHealth | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
+  interface WaDiag {
+    ok: boolean; issues: string[]; savedWabaId: string; grantedWabaIds: string[];
+    tokenValid: boolean | null; tokenAppId: string; scopes: string[]; appSubscribed: boolean | null; catalogues?: string[]; catalogueNote?: string; fixedWabaId: string;
+    manageWabaIds?: string[]; templateAccess?: string; messagingAccess?: string; wabaReviewStatus?: string; businessVerificationStatus?: string;
+    wabaOwnerBusiness?: string; wabaSharedWithBusiness?: string; wabaTasks?: string[];
+  }
+  const [diag, setDiag] = useState<WaDiag | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+
+  // Meta answers "(#100) Need permission..." when the saved WABA ID is not one the token
+  // was granted, so the fix flag lets the panel correct the ID from the token itself.
+  const runDiagnose = async (fix = false) => {
+    if (!currentWorkspace?._id) return;
+    setDiagLoading(true);
+    try {
+      const r = await workspaceApi.diagnoseWhatsApp(currentWorkspace._id, fix);
+      setDiag(r.data.data);
+      if (r.data.data?.fixedWabaId) toast.success(`WABA ID corrected to ${r.data.data.fixedWabaId}`);
+      else if (r.data.data?.ok) toast.success('Connection looks correct');
+    } catch { toast.error('Diagnose failed'); }
+    setDiagLoading(false);
+  };
+
+  interface SendingLimits {
+    qualityRating: string;
+    messagingLimitTier: string;
+    dailyUniqueCap: number;
+    dailyUniqueCapSource: 'manual' | 'meta';
+    used24h: number;
+    remaining24h: number;
+    throughputLevel: string;
+    maxMessagesPerSecond: number;
+    settings: {
+      enabled: boolean; marketingCooldownHours: number; failCooldownHours: number;
+      respectTier: boolean; messagesPerSecond: number; dailyUniqueCapOverride: number;
+    };
+  }
+  const [limits, setLimits] = useState<SendingLimits | null>(null);
+  const [limitsSaving, setLimitsSaving] = useState(false);
+
+  const loadLimits = async () => {
+    if (!currentWorkspace?._id) return;
+    try {
+      const r = await workspaceApi.getSendingLimits(currentWorkspace._id);
+      setLimits(r.data.data);
+    } catch { setLimits(null); }
+  };
+
+  const saveLimits = async () => {
+    if (!currentWorkspace?._id || !limits) return;
+    setLimitsSaving(true);
+    try {
+      await workspaceApi.updateSendingLimits(currentWorkspace._id, limits.settings);
+      toast.success('Delivery protection saved');
+      await loadLimits();
+    } catch { toast.error('Failed to save'); }
+    setLimitsSaving(false);
+  };
+
+  const setLimitSetting = <K extends keyof SendingLimits['settings']>(key: K, value: SendingLimits['settings'][K]) => {
+    setLimits(l => (l ? { ...l, settings: { ...l.settings, [key]: value } } : l));
+  };
 
   const loadHealth = async () => {
     if (!currentWorkspace?._id) return;
@@ -90,14 +152,14 @@ export default function WhatsAppPage() {
   };
 
   useEffect(() => {
-    if (wa?.isConnected && currentWorkspace?._id) loadHealth();
+    if (wa?.isConnected && currentWorkspace?._id) { loadHealth(); loadLimits(); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wa?.isConnected, currentWorkspace?._id]);
 
   const limitLabel = (tier?: string) => {
     if (!tier) return 'Unknown';
     const map: Record<string, string> = {
-      TIER_50: '50 / 24hr', TIER_250: '250 / 24hr', TIER_1K: '1,000 / 24hr',
+      TIER_50: '50 / 24hr', TIER_250: '250 / 24hr', TIER_1K: '1,000 / 24hr', TIER_2K: '2,000 / 24hr',
       TIER_10K: '10,000 / 24hr', TIER_100K: '100,000 / 24hr', TIER_UNLIMITED: 'Unlimited',
       TIER_NOT_SET: 'Not set (new number)',
     };
@@ -109,6 +171,12 @@ export default function WhatsAppPage() {
   // API OTP even though the name and the number work. Show that as normal instead of
   // as a problem.
   const isCoexistence = wa?.connectionMethod === 'coexistence';
+  // Meta leaves the legacy name_status at NON_EXISTS on many numbers and reports the real
+  // review result in new_name_status, so the live value wins over the stored one.
+  const liveNameStatus = health?.phone
+    ? health.phone.effective_name_status || health.phone.new_name_status || health.phone.name_status
+    : undefined;
+  const nameStatus = liveNameStatus || wa?.nameStatus;
   // A number that Meta reports as CONNECTED without a Cloud API OTP can only have been
   // onboarded from the WhatsApp Business App, so numbers connected before the panel
   // stored the method are recognised too.
@@ -116,6 +184,16 @@ export default function WhatsAppPage() {
     isCoexistence || (phoneStatus === 'CONNECTED' && !!verify && verify !== 'VERIFIED');
   const nameBadge = (status?: string, phoneStatus?: string, verify?: string) => {
     if (status === 'APPROVED') return { text: 'Approved', variant: 'success' as const, hint: '' };
+    if (status === 'AVAILABLE_WITHOUT_REVIEW') {
+      return { text: 'Approved', variant: 'success' as const, hint: 'This name did not need a Meta review' };
+    }
+    if (status === 'IN_USE') {
+      return {
+        text: 'In use',
+        variant: 'success' as const,
+        hint: 'Meta has no name review pending — this name is already set on your number',
+      };
+    }
     if (appManaged(phoneStatus, verify) && (!status || status === 'NON_EXISTS')) {
       return {
         text: 'In use (Business App)',
@@ -388,14 +466,14 @@ export default function WhatsAppPage() {
               <p className="text-xs text-gray-500">Display Name</p>
               <p className="font-medium flex items-center gap-2">
                 {wa.displayName || '-'}
-                {(wa.nameStatus || isCoexistence) && (
-                  <Badge variant={nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).variant}>
-                    {nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).text}
+                {(nameStatus || isCoexistence) && (
+                  <Badge variant={nameBadge(nameStatus, wa.phoneStatus, wa.codeVerificationStatus).variant}>
+                    {nameBadge(nameStatus, wa.phoneStatus, wa.codeVerificationStatus).text}
                   </Badge>
                 )}
               </p>
-              {nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).hint && (
-                <p className="text-[10px] text-gray-400 mt-0.5">{nameBadge(wa.nameStatus, wa.phoneStatus, wa.codeVerificationStatus).hint}</p>
+              {nameBadge(nameStatus, wa.phoneStatus, wa.codeVerificationStatus).hint && (
+                <p className="text-[10px] text-gray-400 mt-0.5">{nameBadge(nameStatus, wa.phoneStatus, wa.codeVerificationStatus).hint}</p>
               )}
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
@@ -459,11 +537,39 @@ export default function WhatsAppPage() {
         <Card>
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2"><Activity className="w-5 h-5 text-emerald-600" /> API Health & Limits</h3>
-            <button onClick={loadHealth} disabled={healthLoading}
-              className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors">
-              <RefreshCw className={`w-3.5 h-3.5 ${healthLoading ? 'animate-spin' : ''}`} /> {healthLoading ? 'Checking...' : 'Check Now'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button onClick={() => runDiagnose(false)} disabled={diagLoading}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors">
+                <Activity className={`w-3.5 h-3.5 ${diagLoading ? 'animate-spin' : ''}`} /> {diagLoading ? 'Diagnosing...' : 'Diagnose Connection'}
+              </button>
+              <button onClick={loadHealth} disabled={healthLoading}
+                className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors">
+                <RefreshCw className={`w-3.5 h-3.5 ${healthLoading ? 'animate-spin' : ''}`} /> {healthLoading ? 'Checking...' : 'Check Now'}
+              </button>
+            </div>
           </div>
+          {diag && (
+            <div className={`p-3 rounded-lg border mb-4 ${diag.ok ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
+              {diag.ok ? (
+                <p className="text-sm text-emerald-700">Token, permissions, WABA ID and app subscription all look correct.</p>
+              ) : (
+                <>
+                  <ul className="text-sm text-amber-800 list-disc pl-5 space-y-1">
+                    {diag.issues.map((i, idx) => <li key={idx}>{i}</li>)}
+                  </ul>
+                  {!!diag.grantedWabaIds?.length && diag.savedWabaId && !diag.grantedWabaIds.includes(diag.savedWabaId) && (
+                    <Button className="mt-3" onClick={() => runDiagnose(true)} loading={diagLoading}>Fix WABA ID automatically</Button>
+                  )}
+                </>
+              )}
+              <p className="text-[11px] text-gray-500 mt-2">Saved WABA: {diag.savedWabaId || '—'} · Token grants: {diag.grantedWabaIds?.join(', ') || '—'} · Template management on: {diag.manageWabaIds?.join(', ') || '—'} · Permissions: {diag.scopes?.join(', ') || '—'} · Catalogues: {diag.catalogues?.join(', ') || '—'}</p>
+              <p className="text-[11px] text-gray-500 mt-1">Template access: {diag.templateAccess === 'ok' ? 'working' : (diag.templateAccess || '—')} · Sending: {diag.messagingAccess === 'ok' ? 'working' : (diag.messagingAccess || '—')} · WABA review: {diag.wabaReviewStatus || '—'} · Business verification: {diag.businessVerificationStatus || '—'}{diag.wabaTasks?.length ? ` · WABA access: ${diag.wabaTasks.join(', ')}` : ''}</p>
+              {(diag.wabaOwnerBusiness || diag.wabaSharedWithBusiness) && (
+                <p className="text-[11px] text-gray-500 mt-1">WABA owned by: {diag.wabaOwnerBusiness || '—'} · Shared with: {diag.wabaSharedWithBusiness || '—'}</p>
+              )}
+              {diag.catalogueNote && <p className="text-[11px] text-amber-700 mt-1">{diag.catalogueNote}</p>}
+            </div>
+          )}
           {healthLoading && !health ? (
             <p className="text-sm text-gray-400">Checking with Meta...</p>
           ) : !health ? (
@@ -483,8 +589,17 @@ export default function WhatsAppPage() {
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Messaging Limit</p>
-                  <p className="font-semibold text-sm">{limitLabel(health.phone?.messaging_limit_tier)}</p>
-                  <p className="text-[10px] text-gray-400">unique customers / 24hr (marketing)</p>
+                  <p className="font-semibold text-sm">
+                    {limits?.dailyUniqueCapSource === 'manual'
+                      ? `${limits.dailyUniqueCap.toLocaleString()} / 24hr`
+                      : limitLabel(health.phone?.messaging_limit_tier)}
+                  </p>
+                  <p className="text-[10px] text-gray-400">
+                    unique customers / 24hr (marketing)
+                    {limits?.dailyUniqueCapSource === 'manual'
+                      ? ` — set manually; Cloud API reports ${limitLabel(health.phone?.messaging_limit_tier)}`
+                      : ''}
+                  </p>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Quality Rating</p>
@@ -503,14 +618,14 @@ export default function WhatsAppPage() {
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Display Name Status</p>
-                  <Badge variant={nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).variant}>
-                    {nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).text}
+                  <Badge variant={nameBadge(liveNameStatus, health.phone?.status, health.phone?.code_verification_status).variant}>
+                    {nameBadge(liveNameStatus, health.phone?.status, health.phone?.code_verification_status).text}
                   </Badge>
                   {health.phone?.verified_name && (
                     <p className="text-[10px] text-gray-500 mt-1 truncate">{health.phone.verified_name}</p>
                   )}
-                  {nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).hint && (
-                    <p className="text-[10px] text-gray-400 mt-0.5">{nameBadge(health.phone?.name_status, health.phone?.status, health.phone?.code_verification_status).hint}</p>
+                  {nameBadge(liveNameStatus, health.phone?.status, health.phone?.code_verification_status).hint && (
+                    <p className="text-[10px] text-gray-400 mt-0.5">{nameBadge(liveNameStatus, health.phone?.status, health.phone?.code_verification_status).hint}</p>
                   )}
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
@@ -585,6 +700,83 @@ export default function WhatsAppPage() {
             </>
           )}
         </Card>
+
+        {limits && (
+          <Card>
+            <div className="flex items-center justify-between mb-1">
+              <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-emerald-600" /> Delivery Protection & Sending Speed</h3>
+              <button onClick={loadLimits} className="text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg">Refresh</button>
+            </div>
+            <p className="text-sm text-gray-500 mb-4">WhatsApp limits how many marketing messages one person receives and how many unique people this number may message per day. Staying inside those limits is what keeps the delivery rate high.</p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
+              <div className="p-4 bg-gray-50 rounded-lg">
+                <p className="text-xs text-gray-500 mb-1">Daily unique customers</p>
+                <p className="font-semibold text-sm">{limits.dailyUniqueCap < 0 ? 'Unlimited' : limits.dailyUniqueCap === 0 ? 'Unknown' : limits.dailyUniqueCap.toLocaleString()}</p>
+                <p className="text-[10px] text-gray-400">{limits.dailyUniqueCapSource === 'manual' ? 'Set manually below' : limitLabel(limits.messagingLimitTier)}</p>
+              </div>
+              <div className="p-4 bg-gray-50 rounded-lg">
+                <p className="text-xs text-gray-500 mb-1">Used in last 24h</p>
+                <p className="font-semibold text-sm">{limits.used24h.toLocaleString()}</p>
+                <p className="text-[10px] text-gray-400">
+                  {limits.remaining24h < 0
+                    ? (limits.dailyUniqueCap < 0 ? 'No daily cap' : 'Daily cap not reported by Meta yet')
+                    : `${limits.remaining24h.toLocaleString()} left today`}
+                </p>
+              </div>
+              <div className="p-4 bg-gray-50 rounded-lg">
+                <p className="text-xs text-gray-500 mb-1">Max speed (Meta)</p>
+                <p className="font-semibold text-sm">{limits.maxMessagesPerSecond} msg / second</p>
+                <p className="text-[10px] text-gray-400">Throughput: {limits.throughputLevel || 'STANDARD'}</p>
+              </div>
+              <div className="p-4 bg-gray-50 rounded-lg">
+                <p className="text-xs text-gray-500 mb-1">Quality rating</p>
+                <Badge variant={limits.qualityRating === 'GREEN' ? 'success' : limits.qualityRating === 'YELLOW' ? 'warning' : limits.qualityRating === 'RED' ? 'danger' : 'default'}>
+                  {limits.qualityRating || 'N/A'}
+                </Badge>
+                <p className="text-[10px] text-gray-400 mt-1">Keep it green to move up a tier</p>
+              </div>
+            </div>
+            <div className="space-y-3">
+              <label className="flex items-start gap-2 text-sm text-gray-700">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={limits.settings.enabled}
+                  onChange={e => setLimitSetting('enabled', e.target.checked)} />
+                <span>
+                  Protect broadcasts from WhatsApp&apos;s per-user marketing cap
+                  <span className="block text-xs text-gray-500">Recipients inside a cooldown are skipped instead of failing with error 131049. Nothing is deleted — they are messaged in the next broadcast.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-gray-700">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={limits.settings.respectTier}
+                  onChange={e => setLimitSetting('respectTier', e.target.checked)} />
+                <span>
+                  Never exceed the daily unique-customer limit
+                  <span className="block text-xs text-gray-500">Extra recipients continue automatically in the next 24 hours instead of failing.</span>
+                </span>
+              </label>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Input type="number" label="Gap between marketing messages to one person (hours)"
+                  value={String(limits.settings.marketingCooldownHours)}
+                  onChange={e => setLimitSetting('marketingCooldownHours', Number(e.target.value))} />
+                <Input type="number" label="Cooldown after WhatsApp caps a recipient (hours)"
+                  value={String(limits.settings.failCooldownHours)}
+                  onChange={e => setLimitSetting('failCooldownHours', Number(e.target.value))} />
+                <Input type="number" label={`Sending speed (msg / second, max ${limits.maxMessagesPerSecond})`}
+                  value={String(limits.settings.messagesPerSecond)}
+                  onChange={e => setLimitSetting('messagesPerSecond', Number(e.target.value))} />
+                <Input type="number" label="Daily unique customers — set manually (0 = use Meta)"
+                  value={String(limits.settings.dailyUniqueCapOverride)}
+                  onChange={e => setLimitSetting('dailyUniqueCapOverride', Number(e.target.value))} />
+              </div>
+              <p className="text-[11px] text-gray-500">
+                WhatsApp Manager &rarr; Account tools &rarr; Messaging limits sometimes shows a higher limit (e.g. 2,000) than the tier the Cloud API reports for the same number. Put that number in the field above so broadcasts use the real limit; keep 0 to follow Meta&apos;s reported tier ({limitLabel(limits.messagingLimitTier) || 'unknown'}).
+              </p>
+              <Button onClick={saveLimits} loading={limitsSaving}>Save</Button>
+            </div>
+            <p className="text-[11px] text-gray-500 mt-4">
+              To raise the daily limit: keep the quality rating green and message more unique customers within the current tier — Meta upgrades 250 → 1K/2K → 10K → 100K → unlimited automatically. Utility templates (order, appointment, service updates) are not affected by the marketing cap.
+            </p>
+          </Card>
+        )}
 
         <Card>
           <h3 className="text-base font-semibold text-gray-900 mb-1">Additional Numbers</h3>

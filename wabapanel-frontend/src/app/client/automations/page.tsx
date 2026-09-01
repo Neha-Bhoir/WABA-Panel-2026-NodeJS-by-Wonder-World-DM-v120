@@ -105,7 +105,7 @@ interface Settings {
   icebreakers: string[];
   wishes: { birthdayEnabled: boolean; birthdayMessage: string; birthdayStickerUrl?: string; birthdayMediaUrl?: string; birthdayMediaType?: string; anniversaryEnabled: boolean; anniversaryMessage: string; anniversaryStickerUrl?: string; anniversaryMediaUrl?: string; anniversaryMediaType?: string };
   missedCall: { enabled: boolean; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string };
-  winback: { enabled: boolean; days: number; amount: number; unit: 'minutes' | 'hours' | 'days'; templateName: string; templateLanguage: string; presetName: string; customMessage: string; sendHour: number; mediaUrl?: string; mediaType?: string; steps: { delayValue: number; delayUnit: 'minutes' | 'hours' | 'days'; message: string; mediaUrl?: string; mediaType?: string }[]; aiEnabled: boolean; aiPrompt: string; aiMaxFollowups: number; aiGapValue: number; aiGapUnit: 'minutes' | 'hours' | 'days'; sendWindowMode: '24x7' | 'window' | 'fixed'; sendStart: string; sendEnd: string; sendFixedTimes: string[] };
+  winback: { enabled: boolean; days: number; amount: number; unit: 'minutes' | 'hours' | 'days'; templateName: string; templateLanguage: string; presetName: string; customMessage: string; sendHour: number; mediaUrl?: string; mediaType?: string; steps: { delayValue: number; delayUnit: 'minutes' | 'hours' | 'days'; message: string; mediaUrl?: string; mediaType?: string; templateName?: string; templateLanguage?: string }[]; aiEnabled: boolean; aiPrompt: string; aiMaxFollowups: number; aiGapValue: number; aiGapUnit: 'minutes' | 'hours' | 'days'; sendWindowMode: '24x7' | 'window' | 'fixed'; sendStart: string; sendEnd: string; sendFixedTimes: string[] };
   cartRecovery: { enabled: boolean; hours: number; message: string; stickerUrl?: string; mediaUrl?: string; mediaType?: string };
   roundRobin: { enabled: boolean; excludeAgents: string[] };
   dailySummary: { enabled: boolean; hour: number; phone: string };
@@ -689,12 +689,19 @@ export default function AutomationsHub() {
                     placeholder="Hi {first_name}, just following up..." />
                   <MediaField url={step.mediaUrl} mediaType={step.mediaType}
                     onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, winback: { ...s.winback, steps: s.winback.steps.map((x, j) => j === i ? { ...x, mediaUrl, mediaType } : x) } }))} />
+                  <Select label={`Approved template for follow-up ${i + 1} (used when the 24-hour window is closed)`}
+                    value={step.templateName || ''}
+                    onChange={e => {
+                      const t = wbTemplates.find(x => x.name === e.target.value);
+                      setSettings(s => ({ ...s, winback: { ...s.winback, steps: s.winback.steps.map((x, j) => j === i ? { ...x, templateName: e.target.value, templateLanguage: t?.language || 'en' } : x) } }));
+                    }}
+                    options={[{ value: '', label: settings.winback.templateName ? `Default — ${settings.winback.templateName}` : 'None — skip when window is closed' }, ...wbTemplates.map(t => ({ value: t.name, label: `${t.name} (${t.language})` }))]} />
                 </div>
               ))}
             </div>
             {settings.winback.steps.length < 5 && (
               <button type="button" className="mt-2 text-sm text-primary-600 hover:underline"
-                onClick={() => setSettings(s => ({ ...s, winback: { ...s.winback, steps: [...s.winback.steps, { delayValue: s.winback.steps.length ? 1 : (s.winback.amount || 2), delayUnit: (s.winback.steps.length ? 'days' : s.winback.unit) as 'minutes' | 'hours' | 'days', message: '', mediaUrl: '', mediaType: 'image' }] } }))}>+ Add follow-up step</button>
+                onClick={() => setSettings(s => ({ ...s, winback: { ...s.winback, steps: [...s.winback.steps, { delayValue: s.winback.steps.length ? 1 : (s.winback.amount || 2), delayUnit: (s.winback.steps.length ? 'days' : s.winback.unit) as 'minutes' | 'hours' | 'days', message: '', mediaUrl: '', mediaType: 'image', templateName: '', templateLanguage: 'en' }] } }))}>+ Add follow-up step</button>
             )}
             <MediaField url={settings.winback.mediaUrl} mediaType={settings.winback.mediaType}
               onChange={(mediaUrl, mediaType) => setSettings(s => ({ ...s, winback: { ...s.winback, mediaUrl, mediaType } }))} />
@@ -730,14 +737,14 @@ export default function AutomationsHub() {
             )}
           </div>
 
-          <Select label="Approved Template (used when the 24-hour window is closed)" value={settings.winback.templateName}
+          <Select label="Default approved template (used by any follow-up that has none of its own)" value={settings.winback.templateName}
             onChange={e => {
               const t = wbTemplates.find(x => x.name === e.target.value);
               setSettings(s => ({ ...s, winback: { ...s.winback, templateName: e.target.value, templateLanguage: t?.language || 'en' } }));
             }}
-            options={[{ value: '', label: 'None — skip when window is closed' }, ...wbTemplates.map(t => ({ value: t.name, label: t.name }))]} />
+            options={[{ value: '', label: 'None — skip when window is closed' }, ...wbTemplates.map(t => ({ value: t.name, label: `${t.name} (${t.language})` }))]} />
 
-          <p className="text-xs text-gray-400">Inside the 24-hour window your step / AI messages are sent (free text, saves cost). Outside the window only the approved template can be sent — if none is selected, that step is skipped until the customer replies.</p>
+          <p className="text-xs text-gray-400">Inside the 24-hour window your step / AI messages are sent (free text, saves cost). Outside the window the approved template is sent — each follow-up can use its own template, otherwise this default one is used. If neither is selected, that step waits until the customer replies. {wbTemplates.length} approved template{wbTemplates.length === 1 ? '' : 's'} available.</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
             <Button loading={saving} onClick={() => save({ winback: { ...settings.winback, customMessage: settings.winback.steps.length ? settings.winback.customMessage : '' } })}>Save</Button>

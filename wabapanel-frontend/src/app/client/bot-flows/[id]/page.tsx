@@ -256,6 +256,8 @@ export default function BotFlowBuilderPage() {
   const [hits, setHits] = useState<Record<string, number>>({});
   const [runs, setRuns] = useState(0);
   const [connectFrom, setConnectFrom] = useState<ConnectFrom | null>(null);
+  // true while an output port was armed by pressing the mouse down (drag-to-connect)
+  const dragArmRef = useRef(false);
   const [ports, setPorts] = useState<Record<string, PortPos>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -407,8 +409,16 @@ export default function BotFlowBuilderPage() {
     return () => clearTimeout(t);
   }, [nodes, startNode, startPos, isActive, dirty]);
 
-  // Connect: click an output port, then click a card's input port
+  // Cancel an armed connection with Esc
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setConnectFrom(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Connect: click (or drag from) an output port, then click anywhere on the target card
   const applyConnection = (targetId: string) => {
+    dragArmRef.current = false;
     if (!connectFrom) return;
     if (connectFrom.kind === 'start') { setStartNode(targetId); setConnectFrom(null); toast.success('Connected'); return; }
     if (targetId === connectFrom.nodeId) { setConnectFrom(null); return; }
@@ -608,8 +618,13 @@ export default function BotFlowBuilderPage() {
       <span className="relative inline-flex shrink-0">
         <button
           data-port={outPortKey(c)}
-          onClick={(e) => { e.stopPropagation(); setConnectFrom(isConnecting(c) ? null : c); }}
-          title="Click, then click the ● on the left of another card to connect. Click a connected card again to remove that connection. One button can connect to multiple cards."
+          onMouseDown={(e) => { e.stopPropagation(); if (!isConnecting(c)) { dragArmRef.current = true; setConnectFrom(c); } }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (dragArmRef.current) { dragArmRef.current = false; return; }
+            setConnectFrom(isConnecting(c) ? null : c);
+          }}
+          title="Click (or drag) from here, then click anywhere on the card you want to connect to. Click a connected card again to remove that connection. One button can connect to multiple cards."
           className={`w-4 h-4 rounded-full border-2 shrink-0 transition ${isConnecting(c) ? 'bg-amber-400 border-amber-500 animate-pulse' : 'bg-emerald-500 border-emerald-600 hover:scale-125'}`}
         />
         {count > 1 && <span className="absolute -top-2 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-bold flex items-center justify-center pointer-events-none">{count}</span>}
@@ -639,7 +654,7 @@ export default function BotFlowBuilderPage() {
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{isActive ? 'Active' : 'Draft'}</span>
             {runs > 0 && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">{runs} runs</span>}
           </div>
-          <p className="text-[11px] text-gray-400">{nodes.length} step{nodes.length === 1 ? '' : 's'} • drag a component from the left, then click ● → ● to connect</p>
+          <p className="text-[11px] text-gray-400">{connectFrom ? 'Now click the card you want to connect to (Esc to cancel)' : <>{nodes.length} step{nodes.length === 1 ? '' : 's'} • click the green ●, then click the card you want to connect to</>}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span className="text-[11px] text-gray-400 min-w-[84px] text-right flex items-center justify-end gap-1">
@@ -758,7 +773,10 @@ export default function BotFlowBuilderPage() {
             const info = paletteInfo(n.type, n.type === 'action' ? n.actionType : undefined);
             const st = groupStyle(info.group);
             return (
-            <div key={n.id} className="absolute bg-white border border-gray-300 rounded-xl shadow-sm hover:shadow-md w-64 select-none transition" style={{ left: n.x, top: n.y }}>
+            <div key={n.id}
+              onMouseUp={() => { if (connectFrom && (connectFrom.kind === 'start' || connectFrom.nodeId !== n.id)) applyConnection(n.id); }}
+              className={`absolute bg-white rounded-xl shadow-sm hover:shadow-md w-64 select-none transition border ${connectFrom && (connectFrom.kind === 'start' || connectFrom.nodeId !== n.id) ? 'border-amber-400 ring-2 ring-amber-200 cursor-pointer' : 'border-gray-300'}`}
+              style={{ left: n.x, top: n.y }}>
               <InPort nodeId={n.id} />
               <div onMouseDown={(e) => onDragStart(e, n.id)} onDoubleClick={() => openEdit(n)}
                 className={`border-b px-2.5 py-2 rounded-t-xl cursor-move flex items-center gap-2 ${st.head}`}>

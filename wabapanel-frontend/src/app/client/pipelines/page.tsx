@@ -9,6 +9,8 @@ import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import { pipelineApi } from '@/lib/api';
 import type { Pipeline, Deal } from '@/types';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 const dealContactName = (d: Deal) =>
@@ -22,6 +24,7 @@ export default function PipelinesPage() {
   const [selectedPipeline, setSelectedPipeline] = useState<Pipeline | null>(null);
   const [deals, setDeals] = useState<Record<string, Deal[]>>({});
   const [loading, setLoading] = useState(true);
+  const allowance = usePlanAllowance('kanbanFunnels');
   const [showPipelineModal, setShowPipelineModal] = useState(false);
   const [showDealModal, setShowDealModal] = useState(false);
   const [pipelineForm, setPipelineForm] = useState({ name: '', stages: ['Lead', 'Qualified', 'Proposal', 'Won', 'Lost'] });
@@ -230,7 +233,7 @@ export default function PipelinesPage() {
             return (
               <div key={p._id}
                 className={`flex items-center rounded-lg text-sm font-medium overflow-hidden ${active ? 'bg-emerald-600 text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>
-                <button onClick={() => setSelectedPipeline(p)} className="pl-4 pr-2 py-2">{p.name}</button>
+                <button onClick={() => setSelectedPipeline(p)} className="pl-4 pr-2 py-2">{p.name}{!allowance.isAllowed(p._id) && <PlanLimitBadge />}</button>
                 <button
                   onClick={() => handleDeletePipeline(p)}
                   title="Delete pipeline"

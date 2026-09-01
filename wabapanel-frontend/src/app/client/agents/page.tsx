@@ -11,6 +11,8 @@ import Card from '@/components/ui/Card';
 import { teamApi } from '@/lib/api';
 import { PERMISSION_TREE } from '@/components/layout/ClientSidebar';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
+import { usePlanAllowance } from '@/lib/usePlanAllowance';
 import toast from 'react-hot-toast';
 
 interface Agent { _id: string; name: string; email: string; phone?: string; role: string; status: string; avatar?: string; lastActive?: string; conversationsHandled?: number; permissions?: string[]; allowedChannels?: string[]; inboxScope?: string; maskNumbers?: boolean; }
@@ -84,6 +86,7 @@ export default function AgentsPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [perf, setPerf] = useState<Perf[]>([]);
   const [loading, setLoading] = useState(true);
+  const allowance = usePlanAllowance('agents');
   const [showAgentModal, setShowAgentModal] = useState(false);
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [agentForm, setAgentForm] = useState({ name: '', email: '', password: '', phone: '', role: 'agent' });
@@ -150,7 +153,7 @@ export default function AgentsPage() {
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center font-semibold text-sm">{a.name?.charAt(0)}</div>
         <div>
-          <p className="font-medium text-gray-900">{a.name}</p>
+          <p className="font-medium text-gray-900">{a.name}{!allowance.isAllowed(a._id) && <PlanLimitBadge />}</p>
           <p className="text-xs text-gray-400">{a.email}</p>
         </div>
       </div>

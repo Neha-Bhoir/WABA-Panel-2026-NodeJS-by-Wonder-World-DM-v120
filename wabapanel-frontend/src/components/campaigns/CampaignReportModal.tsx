@@ -8,11 +8,13 @@ import toast from 'react-hot-toast';
 
 type ReportRecipient = { phone: string; name: string; status: string; error: string; at: string; replied?: boolean; chatId?: string };
 type ReportButton = { label: string; count: number; contacts: { name: string; phone: string }[] };
+type FailureReason = { reason: string; count: number; advice: string };
 type ReportData = {
-  campaign: { _id: string; name: string; status: string; template: string; createdAt: string };
+  campaign: { _id: string; name: string; status: string; template: string; createdAt: string; summary?: string; skipped?: number };
   counts: { total: number; sent: number; delivered: number; read: number; failed: number; deliveredTotal: number; sentTotal: number; replied: number };
   recipients: ReportRecipient[];
   buttons: ReportButton[];
+  failureReasons?: FailureReason[];
 };
 
 // Shared campaign delivery report (used by Broadcasts, Preset and Drip campaigns).
@@ -234,6 +236,25 @@ export default function CampaignReportModal({
                       </table>
                     </div>
                   )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {report.campaign.summary && (
+            <div className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-2 text-sm text-amber-800">{report.campaign.summary}</div>
+          )}
+
+          {report.failureReasons && report.failureReasons.length > 0 && (
+            <div className="border rounded-lg divide-y divide-gray-100">
+              <div className="px-3 py-2 text-xs font-medium text-gray-500 bg-gray-50 rounded-t-lg">Why messages failed — and what to do</div>
+              {report.failureReasons.map((f) => (
+                <div key={f.reason} className="px-3 py-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm text-gray-800">{f.reason}</p>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">{f.count}</span>
+                  </div>
+                  {f.advice && <p className="text-xs text-gray-500 mt-1">{f.advice}</p>}
                 </div>
               ))}
             </div>

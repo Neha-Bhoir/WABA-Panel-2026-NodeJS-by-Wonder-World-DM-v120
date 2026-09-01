@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Plus, Layers, Trash2, Edit, Users } from 'lucide-react';
+import { Plus, Layers, Trash2, Edit, Users, Search } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
@@ -20,6 +20,24 @@ export default function SegmentsPage() {
   const [campaigns, setCampaigns] = useState<{ _id: string; name: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  type Member = { _id: string; name?: string; phone?: string; email?: string };
+  const [membersOf, setMembersOf] = useState<Segment | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
+
+  const openMembers = async (seg: Segment) => {
+    setMembersOf(seg); setMembers([]); setMemberSearch(''); setMembersLoading(true);
+    try {
+      const res = await segmentApi.getContacts(seg._id);
+      setMembers(res.data.data || []);
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || 'Failed to load members');
+    } finally {
+      setMembersLoading(false);
+    }
+  };
 
   const fetchSegments = async () => {
     try {
@@ -147,15 +165,51 @@ export default function SegmentsPage() {
                 </div>
               </div>
               <div className="flex items-center gap-2 text-sm text-gray-500">
-                <Users className="w-4 h-4" />
-                <span>{seg.contactCount || 0} contacts</span>
+                <button onClick={() => openMembers(seg)} className="flex items-center gap-2 text-purple-600 hover:text-purple-700 hover:underline font-medium">
+                  <Users className="w-4 h-4" />
+                  <span>{seg.contactCount || 0} contacts</span>
+                </button>
                 <span className="text-gray-300">|</span>
                 <span>{seg.rules?.length || 0} rules</span>
+                <button onClick={() => openMembers(seg)} className="ml-auto text-xs text-gray-500 hover:text-purple-600">View members</button>
               </div>
             </Card>
           ))}
         </div>
       )}
+
+      <Modal isOpen={!!membersOf} onClose={() => setMembersOf(null)} title={membersOf ? `Members of "${membersOf.name}"` : ''} size="lg">
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Search name or number..."
+              className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm" />
+          </div>
+          {membersLoading ? (
+            <div className="text-center py-8 text-gray-400">Loading members...</div>
+          ) : (() => {
+            const q = memberSearch.trim().toLowerCase();
+            const shown = q
+              ? members.filter(m => (m.name || '').toLowerCase().includes(q) || (m.phone || '').includes(q))
+              : members;
+            if (!members.length) return <div className="text-center py-8 text-gray-500">No contacts in this group yet</div>;
+            return (
+              <>
+                <p className="text-xs text-gray-500">{shown.length} of {members.length} contacts</p>
+                <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+                  {shown.map((m) => (
+                    <div key={m._id} className="flex items-center justify-between px-3 py-2 text-sm">
+                      <span className="font-medium text-gray-900">{m.name || 'Unnamed'}</span>
+                      <span className="text-gray-600">{m.phone || '-'}</span>
+                    </div>
+                  ))}
+                  {!shown.length && <div className="px-3 py-6 text-center text-gray-500">No match</div>}
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      </Modal>
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editSegment ? 'Edit Segment' : 'Create Segment'} size="lg">
         <div className="space-y-4">
