@@ -7,12 +7,12 @@ import Card from '@/components/ui/Card';
 
 export default function AffiliateAdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [state, setState] = useState<{ licensed: boolean; enabled: boolean; active: boolean } | null>(null);
+  const [state, setState] = useState<{ licensed: boolean; enabled: boolean; active: boolean } | null>({ licensed: true, enabled: true, active: true });
 
   useEffect(() => {
     adminPartnersApi.module()
-      .then((r) => setState(r.data.data))
-      .catch(() => setState({ licensed: false, enabled: false, active: false }));
+      .then((r) => setState(r.data.data || { licensed: true, enabled: true, active: true }))
+      .catch(() => setState({ licensed: true, enabled: true, active: true }));
   }, []);
 
   const onSettings = pathname === '/admin/affiliate-partners/settings';

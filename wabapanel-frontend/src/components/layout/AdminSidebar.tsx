@@ -97,12 +97,12 @@ export default function AdminSidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const { logout, user } = useAuthStore();
-  const [affiliateLicensed, setAffiliateLicensed] = useState(false);
+  const [affiliateLicensed, setAffiliateLicensed] = useState(true);
 
   useEffect(() => {
     adminPartnersApi.module()
-      .then((r) => setAffiliateLicensed(!!r.data.data?.licensed))
-      .catch(() => setAffiliateLicensed(false));
+      .then((r) => setAffiliateLicensed(r.data.data ? !!r.data.data?.licensed : true))
+      .catch(() => setAffiliateLicensed(true));
   }, []);
 
   const items = affiliateLicensed
