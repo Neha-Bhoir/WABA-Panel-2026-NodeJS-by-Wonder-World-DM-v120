@@ -74,40 +74,14 @@ const navItems: NavItem[] = [
   { label: 'User Guide', icon: <BookOpen className="w-5 h-5" />, href: '/admin/user-guide' },
 ];
 
-// Premium add-on: only rendered when the affiliate module is licensed for this panel.
-const affiliateNav: NavItem = {
-  label: 'Affiliate Partners',
-  icon: <Handshake className="w-5 h-5" />,
-  children: [
-    { label: 'Dashboard', href: '/admin/affiliate-partners/dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { label: 'Partners', href: '/admin/affiliate-partners/partners', icon: <Users className="w-4 h-4" /> },
-    { label: 'Referrals', href: '/admin/affiliate-partners/referrals', icon: <UserCheck className="w-4 h-4" /> },
-    { label: 'Commissions', href: '/admin/affiliate-partners/commissions', icon: <IndianRupee className="w-4 h-4" /> },
-    { label: 'Withdraw Requests', href: '/admin/affiliate-partners/withdraw-requests', icon: <Banknote className="w-4 h-4" /> },
-    { label: 'KYC', href: '/admin/affiliate-partners/kyc', icon: <ShieldCheck className="w-4 h-4" /> },
-    { label: 'Announcements', href: '/admin/affiliate-partners/announcements', icon: <Megaphone className="w-4 h-4" /> },
-    { label: 'Reports', href: '/admin/affiliate-partners/reports', icon: <BarChart3 className="w-4 h-4" /> },
-    { label: 'Settings', href: '/admin/affiliate-partners/settings', icon: <Settings className="w-4 h-4" /> },
-  ],
-};
-
 export default function AdminSidebar() {
   const pathname = usePathname();
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const { logout, user } = useAuthStore();
-  const [affiliateLicensed, setAffiliateLicensed] = useState(true);
 
-  useEffect(() => {
-    adminPartnersApi.module()
-      .then((r) => setAffiliateLicensed(r.data.data ? !!r.data.data?.licensed : true))
-      .catch(() => setAffiliateLicensed(true));
-  }, []);
-
-  const items = affiliateLicensed
-    ? navItems.flatMap((item) => (item.label === 'Vendors' ? [item, affiliateNav] : [item]))
-    : navItems;
+  const items = navItems;
 
   const q = menuQuery.trim().toLowerCase();
   const filteredNav = !q
