@@ -24,7 +24,7 @@ import ImageUploadInput from '@/components/ui/ImageUploadInput';
 import toast from 'react-hot-toast';
 
 // Chat media keeps a WhatsApp-like size instead of filling the whole bubble on desktop.
-const MEDIA_BOX = 'w-auto max-w-full sm:max-w-[320px] max-h-[380px] object-contain';
+const MEDIA_BOX = 'w-[min(320px,100%)] h-[240px] sm:h-[280px] object-contain bg-black/5';
 
 // Lead source chips shown in the conversation list. Plain WhatsApp (organic) gets no chip.
 const SOURCE_CHIPS: Record<string, { label: string; cls: string }> = {
@@ -507,6 +507,7 @@ function ChatPageInner() {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [messageText]);
   const msgPageRef = useRef(1);
+  const activeConvRef = useRef<string | null>(null);
   const msgTotalPagesRef = useRef(1);
   const skipAutoScrollRef = useRef(false);
   const [hasOlder, setHasOlder] = useState(false);
@@ -1028,7 +1029,9 @@ function ChatPageInner() {
 
   const loadMessages = useCallback(async (conv: Conversation) => {
     if (selectedConv?._id) leaveConversation(selectedConv._id);
+    activeConvRef.current = conv._id;
     setSelectedConv(conv);
+    if (conv._id !== selectedConv?._id) { setMessages([]); setReplyTo(null); setTypingAgent(null); }
     setInChatSearch(false); setInChatQuery(''); setMatchIdx(0);
     setLoadingMsgs(true);
     joinConversation(conv._id);
@@ -1039,12 +1042,15 @@ function ChatPageInner() {
     loadDueRef.current?.();
     try {
       const res = await conversationApi.getMessages(conv._id);
-      setMessages(res.data.data || []);
+      // The user may have opened another chat while this request was in flight.
+      if (activeConvRef.current !== conv._id) return;
+      const rows: Message[] = (res.data.data || []).filter((m: Message) => !m.conversation || String(m.conversation) === conv._id);
+      setMessages(rows);
       msgPageRef.current = 1;
       msgTotalPagesRef.current = res.data.pagination?.pages || 1;
       setHasOlder((res.data.pagination?.pages || 1) > 1);
     } catch { /* empty */ }
-    setLoadingMsgs(false);
+    if (activeConvRef.current === conv._id) setLoadingMsgs(false);
   }, [selectedConv]);
 
   const loadOlderMessages = async () => {
@@ -1056,6 +1062,7 @@ function ChatPageInner() {
     const prevHeight = container?.scrollHeight || 0;
     try {
       const res = await conversationApi.getMessages(selectedConv._id, { page: next });
+      if (activeConvRef.current !== selectedConv._id) { setOlderLoading(false); return; }
       const older: Message[] = res.data.data || [];
       skipAutoScrollRef.current = true;
       setMessages(prev => {
@@ -1138,7 +1145,8 @@ function ChatPageInner() {
 
     const onNewMessage = (data: { message: Message; conversationId: string } | Message) => {
       const msg = 'message' in data && data.conversationId ? data.message : data as Message;
-      const convId = 'conversationId' in data ? data.conversationId : msg.conversation;
+      const rawConv = 'conversationId' in data ? data.conversationId : msg.conversation;
+      const convId = String((rawConv as unknown as { _id?: string })?._id ?? rawConv);
 
       if (convId === selectedConv?._id) {
         setMessages((prev) => {
@@ -1147,11 +1155,18 @@ function ChatPageInner() {
         });
       }
       let known = true;
+      const now = new Date().toISOString();
+      const preview = {
+        text: msg.text || (msg.media && (msg.media as { caption?: string }).caption) || '',
+        timestamp: msg.createdAt || now,
+        direction: msg.direction,
+        type: msg.type || 'text',
+      } as unknown as Message;
       setConversations((prev) => {
         const exists = prev.some((c) => c._id === convId);
         if (exists) {
           return prev.map((c) =>
-            c._id === convId ? { ...c, lastMessage: msg, unreadCount: c._id === selectedConv?._id ? 0 : msg.direction === 'inbound' ? (c.unreadCount || 0) + 1 : (c.unreadCount || 0), updatedAt: new Date().toISOString() } : c
+            c._id === convId ? { ...c, lastMessage: preview, unreadCount: c._id === selectedConv?._id ? 0 : msg.direction === 'inbound' ? (c.unreadCount || 0) + 1 : (c.unreadCount || 0), updatedAt: now } : c
           );
         }
         known = false;
@@ -1206,6 +1221,19 @@ function ChatPageInner() {
       setMessages((prev) => prev.map((m) => (m._id === messageId ? { ...m, reactions } : m)));
     };
 
+    // Sent / delivered / read / failed ticks, pushed by the server as WhatsApp
+    // receipts arrive. Only the open chat holds messages, and the status never
+    // moves backwards (a read message stays read if a late "delivered" arrives).
+    const onMessageStatus = ({ messageId, conversationId, status, errorMessage }: { messageId: string; conversationId?: string; status: Message['status']; errorMessage?: string }) => {
+      if (conversationId && selectedConv?._id && String(conversationId) !== selectedConv._id) return;
+      const RANK: Record<string, number> = { failed: 0, pending: 1, sent: 2, delivered: 3, read: 4 };
+      setMessages((prev) => prev.map((m) => {
+        if (String(m._id) !== String(messageId)) return m;
+        if (status !== 'failed' && (RANK[status] ?? 0) <= (RANK[m.status] ?? 0)) return m;
+        return { ...m, status, ...(errorMessage ? { errorMessage } : {}) };
+      }));
+    };
+
     const onPresence = ({ phone, online, lastSeen }: { phone: string; online: boolean; lastSeen: number | null }) => {
       const cp = (typeof selectedConv?.contact === 'object' && selectedConv?.contact) ? selectedConv.contact.phone : '';
       const norm = (s: string) => String(s || '').replace(/\D/g, '');
@@ -1215,6 +1243,7 @@ function ChatPageInner() {
     };
 
     socket.on('waqr:presence', onPresence);
+    socket.on('message_status', onMessageStatus);
     socket.on('message_reaction', onMessageReaction);
     socket.on('new_message', onNewMessage);
     socket.on('conversation_updated', onConversationUpdated);
@@ -1223,6 +1252,7 @@ function ChatPageInner() {
 
     return () => {
       socket.off('waqr:presence', onPresence);
+      socket.off('message_status', onMessageStatus);
       socket.off('message_reaction', onMessageReaction);
       socket.off('new_message', onNewMessage);
       socket.off('conversation_updated', onConversationUpdated);
@@ -1303,10 +1333,12 @@ function ChatPageInner() {
                    mimetype.startsWith('image/') ? 'image' :
                    mimetype.startsWith('video/') ? 'video' :
                    mimetype.startsWith('audio/') ? 'audio' : 'document';
+      const caption = asSticker ? '' : messageText.trim();
       const res = await conversationApi.sendMessage(selectedConv._id, {
         type,
-        media: { url, caption: asSticker ? '' : name, mimetype, mimeType: mimetype, filename: asSticker ? '' : name },
+        media: { url, caption, mimetype, mimeType: mimetype, filename: type === 'document' ? name : '' },
       });
+      if (caption) setMessageText('');
       setMessages((prev) => {
         if (prev.some(m => m._id === res.data.data._id)) return prev;
         return [...prev, res.data.data];

@@ -8,6 +8,15 @@ import api from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
+import ChannelDiagnose, { DiagnosisList } from '@/components/ChannelDiagnose';
+
+type MetaDiagnosis = {
+  ok: boolean;
+  summary: string;
+  checks: { key: string; label: string; ok: boolean; detail: string; fix?: string }[];
+  meta?: Record<string, { threads?: number; lastUpdate?: string | null; error?: string }>;
+  inbox?: Record<string, number>;
+};
 
 export default function ChannelsPage() {
   const { currentWorkspace } = useAuthStore();
@@ -35,6 +44,9 @@ export default function ChannelsPage() {
   const [fbCode, setFbCode] = useState('');
   const [igCfg, setIgCfg] = useState<{ appId?: string; configId?: string; oneClick?: boolean; needsAppId?: boolean; connected?: boolean; igAccountId?: string; profile?: { username?: string } | null } | null>(null);
   const [igBusy, setIgBusy] = useState(false);
+  const [metaDiag, setMetaDiag] = useState<MetaDiagnosis | null>(null);
+  const [metaDiagBusy, setMetaDiagBusy] = useState(false);
+  const [metaSyncBusy, setMetaSyncBusy] = useState(false);
 
   useEffect(() => {
     if (!currentWorkspace) return;
@@ -111,6 +123,45 @@ export default function ChannelsPage() {
   };
 
   const chooseFbPage = (pageId: string) => submitFbCode(fbCode, pageId);
+
+  const runMetaDiagnose = async () => {
+    setMetaDiagBusy(true);
+    try {
+      const r = await api.get('/facebook-connect/diagnose');
+      setMetaDiag(r.data.data);
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Diagnose failed');
+    }
+    setMetaDiagBusy(false);
+  };
+
+  const fixMetaSubscription = async () => {
+    setMetaDiagBusy(true);
+    try {
+      const r = await api.post('/facebook-connect/resubscribe');
+      if (r.data.success) toast.success(r.data.message || 'Webhook subscription refreshed');
+      else toast.error(r.data.message || 'Meta did not accept the subscription');
+      const d = await api.get('/facebook-connect/diagnose');
+      setMetaDiag(d.data.data);
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Failed');
+    }
+    setMetaDiagBusy(false);
+  };
+
+  const syncMetaChats = async () => {
+    setMetaSyncBusy(true);
+    try {
+      const r = await api.post('/facebook-connect/sync-chats', {});
+      toast.success(r.data.message || 'Chats synced');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Sync failed');
+    }
+    setMetaSyncBusy(false);
+  };
 
   const connectFbOneClick = async () => {
     if (!fbCfg?.appId) { toast.error('Facebook app is not configured by the admin.'); return; }
@@ -259,7 +310,7 @@ export default function ChannelsPage() {
       </div>
 
       {/* WhatsApp */}
-      <div className="bg-white rounded-xl border border-gray-200 p-6">
+      <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center"><MessageSquare className="w-5 h-5 text-emerald-600" /></div>
@@ -274,6 +325,7 @@ export default function ChannelsPage() {
             <Link href="/client/whatsapp" className="text-sm text-emerald-600 hover:underline flex items-center gap-1">Configure <ExternalLink className="w-3 h-3" /></Link>
           </div>
         </div>
+        <ChannelDiagnose channel="whatsapp" />
       </div>
 
       {/* WhatsApp by QR */}
@@ -360,6 +412,7 @@ export default function ChannelsPage() {
           </div>
         )}
 
+        <ChannelDiagnose channel="waqr" />
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-2">
           <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5"><ShieldAlert className="w-4 h-4" /> Stay safe — read before connecting</p>
           <ul className="text-xs text-amber-800 space-y-1 list-disc pl-4">
@@ -470,6 +523,27 @@ export default function ChannelsPage() {
         </div>
       </div>
 
+      {/* Meta troubleshooting: why Messenger / Instagram messages are not arriving */}
+      <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-3">
+        <div>
+          <h2 className="font-semibold text-gray-900">Messenger / Instagram troubleshooting</h2>
+          <p className="text-xs text-gray-500">Check the webhook setup, or import the chats that existed before the account was connected (webhooks only bring new messages).</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" loading={metaDiagBusy} onClick={runMetaDiagnose}>Check connection</Button>
+          <Button size="sm" variant="outline" loading={metaDiagBusy} onClick={fixMetaSubscription}>Fix webhook subscription</Button>
+          <Button size="sm" variant="outline" loading={metaSyncBusy} onClick={syncMetaChats}>Sync past chats</Button>
+        </div>
+        {metaDiag && (
+          <div className="space-y-2">
+            <DiagnosisList diag={metaDiag} />
+            <p className="text-xs text-gray-500">
+              Threads on Meta — Messenger: {metaDiag.meta?.facebook?.threads ?? '-'}, Instagram: {metaDiag.meta?.instagram?.threads ?? '-'} · In your Inbox — Messenger: {metaDiag.inbox?.facebook ?? '-'}, Instagram: {metaDiag.inbox?.instagram ?? '-'}
+            </p>
+          </div>
+        )}
+      </div>
+
       {/* Telegram */}
       <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
         <div className="flex items-center justify-between">
@@ -496,6 +570,7 @@ export default function ChannelsPage() {
             <li>Click <b>Save</b>. The webhook is registered automatically. Anyone who messages your bot will now appear in your Inbox.</li>
           </ol>
         </div>
+        <ChannelDiagnose channel="telegram" />
       </div>
 
       {/* Personal Telegram */}
@@ -587,6 +662,7 @@ export default function ChannelsPage() {
         {tgp.status === 'connected' && (
           <p className="text-xs text-gray-500">Chats appear in the <b>Personal Telegram Inbox</b>. You can message anyone in your Telegram contacts/chats, and flows, keywords and AI auto-reply all work on this channel. This uses Telegram&apos;s official API — there is no ban risk.</p>
         )}
+        <ChannelDiagnose channel="tgpersonal" />
       </div>
 
       {/* Email */}
@@ -633,6 +709,7 @@ export default function ChannelsPage() {
             <li>Click <b>Save Configuration</b>. New emails are checked every 2 minutes and appear in your Inbox.</li>
           </ol>
         </div>
+        <ChannelDiagnose channel="email" />
       </div>
 
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-800">

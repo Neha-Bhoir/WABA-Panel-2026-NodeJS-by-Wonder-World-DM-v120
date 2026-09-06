@@ -587,6 +587,8 @@ export default function BotFlowBuilderPage() {
   };
 
   // Build edges (each output can connect to multiple targets)
+  const canvasW = Math.max(3000, startPos.x + 400, ...nodes.map(n => n.x + 400));
+  const canvasH = Math.max(2000, startPos.y + 400, ...nodes.map(n => n.y + 400));
   const edges: { from: string; to: string }[] = [];
   const pushEdges = (from: string, next: string) => splitNext(next).forEach(t => edges.push({ from, to: `in:${t}` }));
   if (startNode) edges.push({ from: 'out:start', to: `in:${startNode}` });
@@ -741,9 +743,9 @@ export default function BotFlowBuilderPage() {
         onDrop={onCanvasDrop}
         className="relative w-full bg-white border border-gray-200 rounded-xl overflow-auto"
         style={{ height: 'calc(100vh - 210px)' }}>
-        <div className="relative origin-top-left" style={{ width: 3000, height: 2000, transform: `scale(${zoom})`,
+        <div className="relative origin-top-left" style={{ width: canvasW, height: canvasH, transform: `scale(${zoom})`,
           backgroundImage: showGrid ? 'radial-gradient(#e5e7eb 1px, transparent 1px)' : undefined, backgroundSize: '20px 20px' }}>
-          <svg className="absolute inset-0 pointer-events-none" width={3000} height={2000}>
+          <svg className="absolute inset-0 pointer-events-none" width={canvasW} height={canvasH}>
             {edges.map((e, i) => {
               const a = ports[e.from]; const b = ports[e.to];
               if (!a || !b) return null;

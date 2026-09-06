@@ -153,6 +153,11 @@ export default function BroadcastsPage() {
     if (form.audienceType === 'pipeline' && !form.pipeline) { toast.error('Select a pipeline'); setSubmitting(false); return; }
     if (form.audienceType === 'crm_stage' && !form.crmStages.length) { toast.error('Select at least one stage'); setSubmitting(false); return; }
     if (form.audienceType === 'combo' && !form.tags.length && !form.segments.length && !form.crmStages.length) { toast.error('Select at least one tag, segment or stage for the filter'); setSubmitting(false); return; }
+    const selTplBody = templates.find(t => t._id === form.template)?.body || '';
+    const missingVars = (selTplBody.match(/\{\{\s*(?:\d+|[a-z][a-z0-9_]*)\s*\}\}/g) || [])
+      .map(v => v.replace(/[{}]/g, '').trim())
+      .filter(num => !(variables[num] || '').trim());
+    if (missingVars.length) { toast.error(`Fill template variable${missingVars.length > 1 ? 's' : ''} ${missingVars.map(n => `{{${n}}}`).join(', ')} before saving`); setSubmitting(false); return; }
     try {
       const payload = {
         name: form.name, type: 'broadcast', template: form.template, senderNumberId: form.senderNumberId || '',
@@ -199,6 +204,7 @@ export default function BroadcastsPage() {
     const existingOverride = existingVars._headerMediaUrl || '';
     setHeaderMediaMode(existingOverride ? 'custom' : 'approved');
     setCustomHeaderUrl(existingOverride);
+    setVariables(Object.fromEntries(Object.entries(existingVars).filter(([k, val]) => !k.startsWith('_') && typeof val === 'string')));
     const cards: Record<number, string> = {};
     for (const [k, val] of Object.entries(existingVars)) {
       const m = k.match(/^_carouselMedia(\d+)$/);
@@ -308,7 +314,7 @@ export default function BroadcastsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Broadcast Campaigns</h1>
           <p className="text-gray-500 text-sm mt-1">Send bulk messages to your contacts</p>
         </div>
-        <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({}); setShowModal(true); }}>New Broadcast</Button>
+        <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({}); setVariables({}); setShowModal(true); }}>New Broadcast</Button>
       </div>
 
       <Table columns={columns} data={campaigns} loading={loading} emptyText="No broadcasts yet" onBulkDelete={async (ids) => { await Promise.all(ids.map((id) => campaignApi.delete(id).catch(() => null))); fetchData(); }} />

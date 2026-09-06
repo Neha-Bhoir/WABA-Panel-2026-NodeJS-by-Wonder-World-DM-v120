@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'https://waba-backend-6sug.onrender.com/api',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api',
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 });
@@ -51,7 +51,7 @@ export const pushApi = {
 export const authApi = {
   login: (data: { email: string; password: string }) => api.post('/auth/login', data),
   adminLogin: (data: { email: string; password: string }) => api.post('/auth/admin/login', data),
-  register: (data: { name: string; email: string; password: string; ref?: string }) => api.post('/auth/register', data),
+  register: (data: { name: string; email: string; password: string; phone?: string; ref?: string }) => api.post('/auth/register', data),
   getMe: () => api.get('/auth/me'),
   updateProfile: (data: Partial<{ name: string; phone: string; avatar: string }>) => api.put('/auth/profile', data),
   changePassword: (data: { currentPassword: string; newPassword: string }) => api.put('/auth/change-password', data),

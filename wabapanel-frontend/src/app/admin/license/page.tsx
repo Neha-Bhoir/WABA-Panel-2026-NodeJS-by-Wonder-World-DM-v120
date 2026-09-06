@@ -42,6 +42,7 @@ interface Addon {
   status?: string;
   price?: number;
   url?: string;
+  image?: string | null;
 }
 
 export default function LicensePage() {
@@ -214,7 +215,8 @@ export default function LicensePage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {addons.map((a, i) => (
                 <div key={a.id || a.slug || i} className="border rounded-lg p-4 flex items-start justify-between gap-3">
-                  <div>
+                  {a.image && <img src={a.image} alt="" className="w-28 h-20 rounded-md object-contain shrink-0 bg-gray-50 border border-gray-100" loading="lazy" />}
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium text-gray-900">{a.name || a.title || 'Addon'}</p>
                     {a.description && <p className="text-sm text-gray-500 mt-0.5">{a.description}</p>}
                     <p className="text-xs text-gray-400 mt-1">{a.version ? `v${a.version}` : ''}{a.price ? ` · ₹${a.price}` : ''}</p>

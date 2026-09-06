@@ -20,6 +20,8 @@ export default function PlanRemindersPage() {
   const [autoEnabled, setAutoEnabled] = useState(false);
   const [autoDays, setAutoDays] = useState('7,3,1');
   const [lastRunAt, setLastRunAt] = useState<string | null>(null);
+  const [lastError, setLastError] = useState('');
+  const [failLog, setFailLog] = useState<{ email?: string; daysLeft?: number; error?: string }[]>([]);
   const [savingAuto, setSavingAuto] = useState(false);
   const [runningAuto, setRunningAuto] = useState(false);
 
@@ -40,6 +42,8 @@ export default function PlanRemindersPage() {
       setAutoEnabled(d.enabled || false);
       setAutoDays((d.daysBefore || [7, 3, 1]).join(', '));
       setLastRunAt(d.lastRunAt || null);
+      setLastError(d.lastError || '');
+      setFailLog(d.failLog || []);
     } catch { /* */ }
   };
 
@@ -100,6 +104,7 @@ export default function PlanRemindersPage() {
                 const res = await adminApi.runAutoReminder();
                 const d = res.data.data;
                 if (d.skipped) toast.error(d.reason || 'Auto reminder is disabled');
+                else if (d.failed) toast.error(`Sent ${d.sentCount || 0}, failed ${d.failed}: ${d.failures?.[0]?.error || ''}`);
                 else toast.success(`Sent ${d.sentCount || 0} reminders`);
                 fetchAutoSettings();
               } catch { toast.error('Failed'); }
@@ -135,6 +140,14 @@ export default function PlanRemindersPage() {
             }}>{savingAuto ? 'Saving...' : 'Save Settings'}</Button>
             {lastRunAt && <p className="text-xs text-gray-400">Last auto-run: {new Date(lastRunAt).toLocaleString()}</p>}
           </div>
+          {lastError && (
+            <div className="text-xs bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg space-y-1">
+              <p className="font-medium">Last run problem: {lastError}</p>
+              {failLog.slice(-5).reverse().map((f, i) => (
+                <p key={i}>{f.email || 'no email'} ({f.daysLeft}d): {f.error}</p>
+              ))}
+            </div>
+          )}
           <p className="text-xs text-gray-500 bg-gray-50 p-3 rounded-lg">When enabled, the system automatically checks for expiring plans every 6 hours and sends email reminders using the &quot;Plan Expiry&quot; email template from Settings → Email SMTP. SMTP must be configured for this to work.</p>
         </div>
       </Card>

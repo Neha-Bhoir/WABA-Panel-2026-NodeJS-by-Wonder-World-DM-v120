@@ -1,4 +1,9 @@
-@import 'tailwindcss';
+/* Tailwind v4 scans the whole project for class names by default. On a panel
+   that also means the previous build backups (.next.bak*, .next_old*,
+   patch_backups) - gigabytes of compiled output, which made every UI build
+   need ~10 GB of memory and over half an hour. Scan the app sources only. */
+@import 'tailwindcss' source(none);
+@source '../../src';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

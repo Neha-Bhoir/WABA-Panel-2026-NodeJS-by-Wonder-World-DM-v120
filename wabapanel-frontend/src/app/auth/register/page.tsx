@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import useBranding from '@/lib/useBranding';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { User, Mail, Lock, MailCheck } from 'lucide-react';
+import { User, Mail, Lock, MailCheck, Phone } from 'lucide-react';
 import AuthSide from '@/components/auth/AuthSide';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
@@ -15,6 +15,7 @@ export default function RegisterPage() {
   const { register } = useAuthStore();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -43,9 +44,14 @@ export default function RegisterPage() {
       toast.error('Passwords do not match');
       return;
     }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      toast.error('Enter a valid mobile number');
+      return;
+    }
     setLoading(true);
     try {
-      const needsVerification = await register(name, email, password, referralCode);
+      const needsVerification = await register(name, email, password, phone.trim(), referralCode);
       localStorage.removeItem('affiliateRef');
       if (needsVerification) {
         setVerificationSent(true);
@@ -90,6 +96,7 @@ export default function RegisterPage() {
             )}
             <Input label="Full Name" placeholder="Enter your name" value={name} onChange={(e) => setName(e.target.value)} required icon={<User className="w-4 h-4" />} />
             <Input label="Email" type="email" placeholder="Enter your email" value={email} onChange={(e) => setEmail(e.target.value)} required icon={<Mail className="w-4 h-4" />} />
+            <Input label="Mobile Number" type="tel" inputMode="tel" placeholder="e.g. +91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} required icon={<Phone className="w-4 h-4" />} />
             <Input label="Password" type="password" placeholder="Create a password" value={password} onChange={(e) => setPassword(e.target.value)} required icon={<Lock className="w-4 h-4" />} />
             <Input label="Confirm Password" type="password" placeholder="Confirm password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required icon={<Lock className="w-4 h-4" />} />
             <Button type="submit" className="w-full" loading={loading}>Create Account</Button>
