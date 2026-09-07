@@ -65,7 +65,7 @@ const targetOptions = [
 
 const MODEL_OPTIONS: Record<string, string[]> = {
   openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano', 'o4-mini', 'gpt-3.5-turbo'],
-  gemini: ['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-pro'],
+  gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'],
   anthropic: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022'],
   deepseek: ['deepseek-chat', 'deepseek-reasoner'],
   xai: ['grok-3', 'grok-3-mini', 'grok-2-1212'],
@@ -140,14 +140,7 @@ export default function AISettingsPage() {
     setTesting(true);
     setSubmitting(true);
     try {
-      const r = await aiSettingsApi.test({
-        provider: settings.provider,
-        apiKey: settings.apiKey,
-        model: settings.model,
-        azureEndpoint: settings.azureEndpoint,
-        azureDeployment: settings.azureDeployment,
-        azureApiVersion: settings.azureApiVersion,
-      });
+      const r = await aiSettingsApi.test();
       toast.success('Connection successful! Response: ' + (r.data.data?.response || 'OK'));
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };

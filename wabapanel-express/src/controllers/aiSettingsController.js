@@ -42,52 +42,16 @@ const updateSettings = async (req, res) => {
 
 const testConnection = async (req, res) => {
   try {
-    const dbSettings = await AISettings.findOne({ workspace: req.workspace._id });
-    
-    // Check if body provided a key/provider to test directly
-    let apiKey = req.body?.apiKey;
-    let provider = req.body?.provider || dbSettings?.provider || 'openai';
-    let model = req.body?.model || dbSettings?.model;
-    let azureEndpoint = req.body?.azureEndpoint || dbSettings?.azureEndpoint;
-    let azureDeployment = req.body?.azureDeployment || dbSettings?.azureDeployment;
-    let azureApiVersion = req.body?.azureApiVersion || dbSettings?.azureApiVersion;
-
-    if (!apiKey || apiKey.startsWith('****')) {
-      apiKey = dbSettings?.apiKey;
+    const settings = await AISettings.findOne({ workspace: req.workspace._id });
+    if (!settings || !settings.apiKey) {
+      return res.status(400).json({ success: false, message: 'API key not configured' });
     }
-
-    if (!apiKey) {
-      // Try resolving from Admin or System fallback
-      const { resolveAiCreds } = require('../services/aiResolver');
-      const resolved = await resolveAiCreds(req.workspace, dbSettings);
-      if (resolved && resolved.apiKey) {
-        apiKey = resolved.apiKey;
-        provider = resolved.provider;
-        model = resolved.model;
-        azureEndpoint = resolved.azureEndpoint;
-        azureDeployment = resolved.azureDeployment;
-        azureApiVersion = resolved.azureApiVersion;
-      }
-    }
-
-    if (!apiKey) {
-      return res.status(400).json({ success: false, message: 'API key not configured. Please enter your API key and click Save Settings.' });
-    }
-
     const aiService = require('../services/aiService');
-    const opts = {
-      model,
-      maxTokens: 20,
-      azureEndpoint,
-      azureDeployment,
-      azureApiVersion,
-    };
-    const result = await aiService.chat(provider, apiKey, [
+    const result = await aiService.chat(settings.provider, settings.apiKey, [
       { role: 'system', content: 'Reply with exactly: CONNECTION_OK' },
-      { role: 'user', content: 'Test connection' },
-    ], opts);
-
-    res.json({ success: true, message: 'Connection successful', data: { response: result.content || 'CONNECTION_OK' } });
+      { role: 'user', content: 'Test' },
+    ], { model: settings.model, maxTokens: 20, ...aiService.azureOpts(settings) });
+    res.json({ success: true, message: 'Connection successful', data: { response: result.content } });
   } catch (error) {
     res.status(400).json({ success: false, message: 'Connection failed: ' + error.message });
   }

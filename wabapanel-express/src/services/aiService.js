@@ -20,7 +20,7 @@ class AIService {
       },
       gemini: {
         name: 'Google Gemini',
-        model: 'gemini-2.0-flash',
+        model: 'gemini-2.5-flash',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
       },
       anthropic: {
@@ -143,12 +143,15 @@ class AIService {
   }
 
   async _geminiChat(apiKey, messages, options = {}) {
-    let model = options.model || 'gemini-2.0-flash';
-    model = model.replace(/^models\//, '');
-    if (model === 'gemini-2.5-flash' || model === 'gemini-pro' || model === 'gemini-1.0-pro') {
-      model = 'gemini-2.0-flash';
-    }
-    const FALLBACK_MODELS = ['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-pro'];
+    // Remap models Google retired from the v1beta generateContent API (they 404).
+    const DEAD = {
+      'gemini-pro': 'gemini-2.5-flash', 'gemini-1.0-pro': 'gemini-2.5-flash', 'gemini-pro-vision': 'gemini-2.5-flash',
+      'gemini-1.5-pro': 'gemini-2.5-flash', 'gemini-1.5-flash': 'gemini-2.5-flash', 'gemini-1.5-flash-8b': 'gemini-2.5-flash',
+      'gemini-1.5-pro-latest': 'gemini-2.5-flash', 'gemini-1.5-flash-latest': 'gemini-2.5-flash',
+    };
+    let model = options.model || 'gemini-2.5-flash';
+    if (DEAD[model]) model = DEAD[model];
+    const FALLBACK = 'gemini-2.5-flash';
     const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
     const contents = messages.filter(m => m.role !== 'system').map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
@@ -164,27 +167,24 @@ class AIService {
       body, { headers: { 'Content-Type': 'application/json' } });
 
     let response;
-    let lastError = null;
-    const tryModels = [model, ...FALLBACK_MODELS.filter(m => m !== model)];
-
-    for (const m of tryModels) {
-      try {
-        response = await callModel(m);
-        if (response && response.data) break;
-      } catch (e) {
-        lastError = e;
-        const gmsg = e.response && e.response.data && e.response.data.error && e.response.data.error.message;
-        const status = e.response && e.response.status;
-        const isModelIssue = status === 404 || status === 400 || /not found|not supported|does not exist|no longer available/i.test(gmsg || '');
-        if (!isModelIssue) {
-          throw new Error(gmsg ? `Gemini: ${gmsg}` : e.message);
+    try {
+      response = await callModel(model);
+    } catch (e) {
+      const status = e.response && e.response.status;
+      const gmsg = e.response && e.response.data && e.response.data.error && e.response.data.error.message;
+      // A retired/misspelled model 404s ("is not found for API version"). Retry once on the current default.
+      const modelMissing = status === 404 || /not found|not supported|does not exist/i.test(gmsg || '');
+      if (modelMissing && model !== FALLBACK) {
+        try {
+          response = await callModel(FALLBACK);
+          model = FALLBACK;
+        } catch (e2) {
+          const g2 = e2.response && e2.response.data && e2.response.data.error && e2.response.data.error.message;
+          throw new Error(g2 ? `Gemini: ${g2}` : e2.message);
         }
+      } else {
+        throw new Error(gmsg ? `Gemini: ${gmsg}` : e.message);
       }
-    }
-
-    if (!response) {
-      const gmsg = lastError?.response?.data?.error?.message;
-      throw new Error(gmsg ? `Gemini: ${gmsg}` : lastError?.message || 'Failed to connect to Gemini');
     }
 
     const cand = response.data && response.data.candidates && response.data.candidates[0];
