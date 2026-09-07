@@ -140,7 +140,14 @@ export default function AISettingsPage() {
     setTesting(true);
     setSubmitting(true);
     try {
-      const r = await aiSettingsApi.test();
+      const r = await aiSettingsApi.test({
+        provider: settings.provider,
+        apiKey: settings.apiKey,
+        model: settings.model,
+        azureEndpoint: settings.azureEndpoint,
+        azureDeployment: settings.azureDeployment,
+        azureApiVersion: settings.azureApiVersion,
+      });
       toast.success('Connection successful! Response: ' + (r.data.data?.response || 'OK'));
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };

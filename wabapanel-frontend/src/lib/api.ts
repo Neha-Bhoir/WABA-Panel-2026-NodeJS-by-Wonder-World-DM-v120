@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'https://waba-backend-6sug.onrender.com/api',
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 });
@@ -365,7 +365,7 @@ export const integrationApi = {
 export const aiSettingsApi = {
   get: () => api.get('/ai-settings'),
   update: (data: object) => api.put('/ai-settings', data),
-  test: () => api.post('/ai-settings/test'),
+  test: (data?: object) => api.post('/ai-settings/test', data || {}),
   stats: () => api.get('/ai-settings/stats'),
   listKnowledgeDocs: () => api.get('/ai-settings/knowledge-docs'),
   uploadKnowledgeDoc: (formData: FormData) => api.post('/ai-settings/knowledge-docs', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
