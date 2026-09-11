@@ -542,6 +542,106 @@ async function sendNode({ flow, node, workspace, conversation, contact, to, io, 
         if (ctaRes?.success) await saveOutbound({ workspace, conversation, contact, type: 'interactive', text: `${c.text}: ${c.url}`, result: ctaRes, io, interactive: { type: 'cta_url', body: c.text, ctaText: c.text.slice(0, 20), ctaUrl: c.url } });
       }
     }
+  } else if (node.type === 'form') {
+    const Form = require('../models/Form');
+    const form = node.formId ? await Form.findOne({ _id: node.formId, workspace: workspace._id }).lean() : null;
+    if (!form) {
+      console.error('[BotFlow] form not found:', node.formId);
+      return false;
+    }
+    const frontendUrl = process.env.FRONTEND_URL || 'https://app.wabapanel.com';
+    const formUrl = `${frontendUrl}/forms/${form._id}`;
+    const formMode = node.formMode || 'flow';
+    const isCloudApi = !conversation?.channel || conversation?.channel === 'whatsapp';
+    const hasWaFlow = form.waFlow && form.waFlow.flowId && form.waFlow.status === 'published';
+
+    if (formMode === 'flow' && isCloudApi && hasWaFlow) {
+      savedType = 'interactive';
+      savedText = renderVars(node.text || form.description || form.name, contact);
+      const interactive = {
+        type: 'flow',
+        body: { text: savedText || form.name },
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_token: `form_${form._id}_${contact?._id || 'guest'}`,
+            flow_id: form.waFlow.flowId,
+            flow_cta: (node.formCta || 'Fill Form').slice(0, 20),
+            flow_action: 'navigate',
+            flow_action_payload: { screen: 'SCREEN_ONE', data: {} }
+          }
+        }
+      };
+      if (node.header) interactive.header = { type: 'text', text: renderVars(node.header, contact).slice(0, 60) };
+      if (node.footer) interactive.footer = { text: renderVars(node.footer, contact).slice(0, 60) };
+      result = await wa.sendInteractiveMessage(to, interactive);
+      savedInteractive = { type: 'flow', body: savedText, ctaText: node.formCta || 'Fill Form' };
+    } else {
+      const intro = node.text ? renderVars(node.text, contact) + '\n\n' : '';
+      savedText = `${intro}📋 *${form.name}*${form.description ? '\n' + form.description : ''}\n\n👉 ${node.formCta || 'Fill Form'}: ${formUrl}`;
+      result = await wa.sendTextMessage(to, savedText);
+    }
+  } else if (node.type === 'preset' && node.presetId) {
+    const PresetMessage = require('../models/PresetMessage');
+    const preset = await PresetMessage.findOne({ _id: node.presetId, workspace: workspace._id }).lean();
+    if (preset) {
+      savedText = renderVars(preset.content || preset.text || '', contact, lastReply);
+      result = await wa.sendTextMessage(to, savedText);
+    }
+  } else if (node.type === 'location') {
+    const lat = parseFloat(node.locLat) || 0;
+    const lng = parseFloat(node.locLng) || 0;
+    const name = renderVars(node.locName || '', contact);
+    const address = renderVars(node.locAddress || '', contact);
+    savedText = `📍 ${name ? name + ': ' : ''}${address || `${lat}, ${lng}`}`;
+    if (typeof wa.sendLocationMessage === 'function') {
+      result = await wa.sendLocationMessage(to, lat, lng, name, address);
+    } else {
+      result = await wa.sendTextMessage(to, savedText);
+    }
+  } else if (node.type === 'gforms') {
+    const fId = node.gwFormId || '';
+    const formLink = fId.startsWith('http') ? fId : `https://docs.google.com/forms/d/e/${fId}/viewform`;
+    const intro = node.gwMessage || node.text || 'Please fill out our form:';
+    savedText = `${renderVars(intro, contact)}\n\n📝 ${formLink}`;
+    result = await wa.sendTextMessage(to, savedText);
+  } else if (node.type === 'gmeet') {
+    const meetLink = node.gwMessage || 'https://meet.google.com';
+    const intro = node.text || 'Aapki meeting ka link:';
+    savedText = `${renderVars(intro, contact)}\n\n🎥 ${meetLink}`;
+    result = await wa.sendTextMessage(to, savedText);
+  } else if (node.type === 'gdocs') {
+    const docLink = node.gwMessage || '';
+    const intro = node.text || 'Aapka document:';
+    savedText = `${renderVars(intro, contact)}\n\n📄 ${docLink}`;
+    result = await wa.sendTextMessage(to, savedText);
+  } else if (node.type === 'set_variable' && node.varName) {
+    const val = renderVars(node.varValue || '', contact, lastReply);
+    const cleanKey = node.varName.replace(/[^a-zA-Z0-9_]/g, '_');
+    const Contact = require('../models/Contact');
+    await Contact.updateOne({ _id: contact._id }, { $set: { [`customFields.${cleanKey}`]: val } });
+    if (contact) {
+      if (!contact.customFields) contact.customFields = {};
+      contact.customFields[cleanKey] = val;
+    }
+    for (const nid of nextIds(node.next)) {
+      const nextNode = flow.nodes.find((n) => n.id === nid);
+      if (nextNode) {
+        await new Promise((r) => setTimeout(r, 400));
+        await sendNode({ flow, node: nextNode, workspace, conversation, contact, to, io, depth: depth + 1, lastReply });
+      }
+    }
+    return true;
+  } else if (node.type === 'goto' && node.gotoNode) {
+    const targetNode = flow.nodes.find((n) => n.id === node.gotoNode);
+    if (targetNode) {
+      await new Promise((r) => setTimeout(r, 500));
+      return sendNode({ flow, node: targetNode, workspace, conversation, contact, to, io, depth: depth + 1, lastReply });
+    }
+    return true;
+  } else if (node.type === 'end') {
+    return true;
   }
 
   if (!result?.success) {
