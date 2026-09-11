@@ -127,6 +127,11 @@ class AutomationEngine {
         await this._handleAddSegment(data, context);
         break;
 
+      case 'form':
+      case 'send_form':
+        await this._sendFormMessage(data, context);
+        break;
+
       default:
         console.log(`Unknown node type: ${node.type}`);
     }
@@ -385,6 +390,48 @@ class AutomationEngine {
     await Contact.findByIdAndUpdate(context.contact._id, {
       $addToSet: { segments: segmentId },
     });
+  }
+
+  async _sendFormMessage(data, context) {
+    const Form = require('../models/Form');
+    const formId = data.formId || data.form?._id || data.form;
+    const form = formId ? await Form.findById(formId).lean() : null;
+    if (!form) {
+      console.log(`[Automation] Form not found: ${formId}`);
+      return;
+    }
+    const frontendUrl = process.env.FRONTEND_URL || 'https://app.wabapanel.com';
+    const formUrl = `${frontendUrl}/forms/${form._id}`;
+    const wa = this._getWhatsAppService(context.workspace);
+    const formMode = data.formMode || 'flow';
+    const hasWaFlow = form.waFlow && form.waFlow.flowId && form.waFlow.status === 'published';
+
+    if (formMode === 'flow' && hasWaFlow) {
+      const interactive = {
+        type: 'flow',
+        body: { text: data.text ? this._replacePlaceholders(data.text, context) : (form.description || `Please fill this form: ${form.name}`) },
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_token: `${form._id}:${context.conversation?._id || context.contact?._id || 'guest'}`,
+            flow_id: form.waFlow.flowId,
+            flow_cta: (data.formCta || 'Fill Form').slice(0, 20),
+            flow_action: 'navigate',
+            flow_action_payload: { screen: 'FORM_SCREEN' },
+          },
+        },
+      };
+      const result = await wa.sendInteractiveMessage(context.contact.phone, interactive);
+      if (result?.success) {
+        await this._saveOutboundMessage(context, 'interactive', `📋 Form: ${form.name}`, result, { type: 'flow', body: form.name, ctaText: data.formCta || 'Fill Form' });
+        return;
+      }
+    }
+    const intro = data.text ? this._replacePlaceholders(data.text, context) + '\n\n' : '';
+    const text = `${intro}📋 *${form.name}*${form.description ? '\n' + form.description : ''}\n\n👉 ${data.formCta || 'Fill Form'}: ${formUrl}`;
+    const result = await wa.sendTextMessage(context.contact.phone, text);
+    await this._saveOutboundMessage(context, 'text', text, result);
   }
 
   async _saveOutboundMessage(context, type, text, result, interactive) {

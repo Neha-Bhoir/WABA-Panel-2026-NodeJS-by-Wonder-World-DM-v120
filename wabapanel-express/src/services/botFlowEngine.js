@@ -169,7 +169,7 @@ function getSender(workspace, conversation) {
     };
     return sender;
   }
-  return new WhatsAppService(workspace.whatsapp.accessToken, workspace.whatsapp.phoneNumberId);
+  return new WhatsAppService(workspace.whatsapp?.accessToken, conversation?.waNumberId || workspace.whatsapp?.phoneNumberId);
 }
 
 async function saveOutbound({ workspace, conversation, contact, type, text, result, io, interactive }) {
@@ -544,7 +544,7 @@ async function sendNode({ flow, node, workspace, conversation, contact, to, io, 
     }
   } else if (node.type === 'form') {
     const Form = require('../models/Form');
-    const form = node.formId ? await Form.findOne({ _id: node.formId, workspace: workspace._id }).lean() : null;
+    const form = node.formId ? await Form.findById(node.formId).lean() : null;
     if (!form) {
       console.error('[BotFlow] form not found:', node.formId);
       return false;
@@ -557,7 +557,7 @@ async function sendNode({ flow, node, workspace, conversation, contact, to, io, 
 
     if (formMode === 'flow' && isCloudApi && hasWaFlow) {
       savedType = 'interactive';
-      savedText = renderVars(node.text || form.description || form.name, contact);
+      savedText = renderVars(node.text || form.description || `Please fill this form: ${form.name}`, contact);
       const interactive = {
         type: 'flow',
         body: { text: savedText || form.name },
@@ -565,18 +565,26 @@ async function sendNode({ flow, node, workspace, conversation, contact, to, io, 
           name: 'flow',
           parameters: {
             flow_message_version: '3',
-            flow_token: `form_${form._id}_${contact?._id || 'guest'}`,
+            flow_token: `${form._id}:${conversation?._id || contact?._id || 'guest'}`,
             flow_id: form.waFlow.flowId,
             flow_cta: (node.formCta || 'Fill Form').slice(0, 20),
             flow_action: 'navigate',
-            flow_action_payload: { screen: 'SCREEN_ONE', data: {} }
-          }
-        }
+            flow_action_payload: { screen: 'FORM_SCREEN' },
+          },
+        },
       };
       if (node.header) interactive.header = { type: 'text', text: renderVars(node.header, contact).slice(0, 60) };
       if (node.footer) interactive.footer = { text: renderVars(node.footer, contact).slice(0, 60) };
       result = await wa.sendInteractiveMessage(to, interactive);
-      savedInteractive = { type: 'flow', body: savedText, ctaText: node.formCta || 'Fill Form' };
+      if (result?.success) {
+        savedInteractive = { type: 'flow', body: savedText, ctaText: node.formCta || 'Fill Form' };
+      } else {
+        console.warn('[BotFlow] native flow send failed, falling back to form link:', result?.error?.message || result?.error);
+        savedType = 'text';
+        const intro = node.text ? renderVars(node.text, contact) + '\n\n' : '';
+        savedText = `${intro}📋 *${form.name}*${form.description ? '\n' + form.description : ''}\n\n👉 ${node.formCta || 'Fill Form'}: ${formUrl}`;
+        result = await wa.sendTextMessage(to, savedText);
+      }
     } else {
       const intro = node.text ? renderVars(node.text, contact) + '\n\n' : '';
       savedText = `${intro}📋 *${form.name}*${form.description ? '\n' + form.description : ''}\n\n👉 ${node.formCta || 'Fill Form'}: ${formUrl}`;
