@@ -29,62 +29,6 @@ const getForm = async (req, res) => {
   }
 };
 
-const updateForm = async (req, res) => {
-  try {
-    const form = await Form.findOneAndUpdate(
-      { _id: req.params.id, workspace: req.workspace._id },
-      req.body,
-      { new: true }
-    );
-    if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
-    res.json({ success: true, data: form });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-const deleteForm = async (req, res) => {
-  try {
-    await Form.findOneAndDelete({ _id: req.params.id, workspace: req.workspace._id });
-    res.json({ success: true, message: 'Form deleted' });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-const getPublicForm = async (req, res) => {  try {    const form = await Form.findById(req.params.id).select("name description fields status workspace");    if (!form || form.status !== "active") {      return res.status(404).json({ success: false, message: "Form not found or inactive" });    }    const SystemSettings = require("../models/SystemSettings");    const settings = await SystemSettings.findOne().select("appName").lean();    const brandName = settings?.appName || "";    res.json({ success: true, data: { _id: form._id, name: form.name, description: form.description, fields: form.fields, brandName } });  } catch (error) {    res.status(500).json({ success: false, message: error.message });  }};
-const submitForm = async (req, res) => {
-  try {
-    const form = await Form.findById(req.params.id);
-    if (!form || form.status !== 'active') {
-      return res.status(404).json({ success: false, message: 'Form not found or inactive' });
-    }
-
-    form.submissions.push({ data: req.body, submittedAt: new Date() });
-    form.submissionCount++;
-    await form.save();
-
-    // Auto-create contact if enabled
-    if (form.autoCreateContact && req.body.phone) {
-      await Contact.findOneAndUpdate(
-        { workspace: form.workspace, phone: req.body.phone },
-        {
-          workspace: form.workspace,
-          name: req.body.name || '',
-          phone: req.body.phone,
-          email: req.body.email || '',
-          source: 'form',
-        },
-        { upsert: true }
-      );
-    }
-
-    res.status(201).json({ success: true, message: 'Form submitted' });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
 const sanitizeName = (label, idx) => {
@@ -150,58 +94,159 @@ const buildFlowJson = (form) => {
   };
 };
 
+const syncFlowToMeta = async (form, workspace) => {
+  const wa = workspace.whatsapp || {};
+  if (!wa.isConnected || !wa.accessToken || !wa.wabaId) {
+    throw new Error('WhatsApp not connected or WABA ID missing (Settings → WhatsApp API)');
+  }
+  if (!form.fields?.length) {
+    throw new Error('Add at least one field to the form first');
+  }
+
+  const headers = { Authorization: 'Bearer ' + wa.accessToken };
+  const metaErr = (body, fallback) => {
+    const e = body?.error;
+    if (!e) return fallback;
+    return e.error_user_msg || e.error_user_title || e.message || fallback;
+  };
+
+  const oldFlowId = form.waFlow?.flowId;
+
+  // Always create a new flow draft on Meta so published flows can be updated with new fields/screens
+  const cr = await fetch(`${GRAPH}/${wa.wabaId}/flows`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: `${(form.name || 'Form').slice(0, 45)} ${Date.now().toString().slice(-6)}`,
+      categories: ['LEAD_GENERATION'],
+    }),
+  });
+  const crBody = await cr.json();
+  if (!cr.ok || !crBody.id) throw new Error(metaErr(crBody, 'Flow create failed on Meta'));
+  const flowId = crBody.id;
+
+  // Upload latest Flow JSON asset
+  const flowJson = JSON.stringify(buildFlowJson(form));
+  const fd = new FormData();
+  fd.set('file', new Blob([flowJson], { type: 'application/json' }), 'flow.json');
+  fd.set('name', 'flow.json');
+  fd.set('asset_type', 'FLOW_JSON');
+  const ar = await fetch(`${GRAPH}/${flowId}/assets`, { method: 'POST', headers, body: fd });
+  const arBody = await ar.json();
+  if (!ar.ok) throw new Error(metaErr(arBody, 'Flow JSON upload failed'));
+  const vErrs = (arBody.validation_errors || []).filter(e => e.error);
+  if (vErrs.length) throw new Error('Flow validation: ' + vErrs.map(e => e.message).join('; ').slice(0, 300));
+
+  // Publish flow on Meta
+  const pr = await fetch(`${GRAPH}/${flowId}/publish`, { method: 'POST', headers });
+  const prBody = await pr.json();
+  if (!pr.ok || prBody.success === false) throw new Error(metaErr(prBody, 'Flow publish failed'));
+
+  form.waFlow = { flowId, status: 'published', error: '' };
+  await form.save();
+
+  // Deprecate previous flow in background if existed
+  if (oldFlowId && oldFlowId !== flowId) {
+    fetch(`${GRAPH}/${oldFlowId}/deprecate`, { method: 'POST', headers }).catch(() => {});
+  }
+
+  return form;
+};
+
+const updateForm = async (req, res) => {
+  try {
+    const form = await Form.findOneAndUpdate(
+      { _id: req.params.id, workspace: req.workspace._id },
+      req.body,
+      { new: true }
+    );
+    if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
+
+    // Auto sync to Meta if WhatsApp is connected and form has published flow or ready
+    if (form.waFlow?.status === 'published' || req.workspace.whatsapp?.isConnected) {
+      try {
+        await syncFlowToMeta(form, req.workspace);
+      } catch (syncErr) {
+        console.warn('[Form] auto-sync flow to Meta warning:', syncErr.message);
+      }
+    }
+
+    res.json({ success: true, data: form });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const deleteForm = async (req, res) => {
+  try {
+    await Form.findOneAndDelete({ _id: req.params.id, workspace: req.workspace._id });
+    res.json({ success: true, message: 'Form deleted' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const getPublicForm = async (req, res) => {
+  try {
+    const form = await Form.findById(req.params.id).select("name description fields status workspace");
+    if (!form || form.status !== "active") {
+      return res.status(404).json({ success: false, message: "Form not found or inactive" });
+    }
+    const SystemSettings = require("../models/SystemSettings");
+    const settings = await SystemSettings.findOne().select("appName").lean();
+    const brandName = settings?.appName || "";
+    res.json({ success: true, data: { _id: form._id, name: form.name, description: form.description, fields: form.fields, brandName } });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const submitForm = async (req, res) => {
+  try {
+    const form = await Form.findById(req.params.id);
+    if (!form || form.status !== 'active') {
+      return res.status(404).json({ success: false, message: 'Form not found or inactive' });
+    }
+
+    form.submissions.push({ data: req.body, submittedAt: new Date() });
+    form.submissionCount++;
+    await form.save();
+
+    // Auto-create contact if enabled
+    if (form.autoCreateContact && req.body.phone) {
+      await Contact.findOneAndUpdate(
+        { workspace: form.workspace, phone: req.body.phone },
+        {
+          workspace: form.workspace,
+          name: req.body.name || '',
+          phone: req.body.phone,
+          email: req.body.email || '',
+          source: 'form',
+        },
+        { upsert: true }
+      );
+    }
+
+    res.status(201).json({ success: true, message: 'Form submitted' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 const publishFlow = async (req, res) => {
   try {
     const form = await Form.findOne({ _id: req.params.id, workspace: req.workspace._id });
     if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
-    const wa = req.workspace.whatsapp || {};
-    if (!wa.isConnected || !wa.accessToken || !wa.wabaId) {
-      return res.status(400).json({ success: false, message: 'WhatsApp not connected or WABA ID missing (Settings → WhatsApp API)' });
-    }
-    if (!form.fields?.length) return res.status(400).json({ success: false, message: 'Add at least one field to the form first' });
-
-    const headers = { Authorization: 'Bearer ' + wa.accessToken };
-
-    const metaErr = (body, fallback) => {
-      const e = body?.error;
-      if (!e) return fallback;
-      return e.error_user_msg || e.error_user_title || e.message || fallback;
-    };
-
-    let flowId = form.waFlow?.flowId;
-    if (!flowId) {
-      const cr = await fetch(`${GRAPH}/${wa.wabaId}/flows`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: form.name.slice(0, 60) + ' ' + Date.now().toString().slice(-5), categories: ['LEAD_GENERATION'] }),
-      });
-      const crBody = await cr.json();
-      if (!cr.ok || !crBody.id) throw new Error(metaErr(crBody, 'Flow create failed'));
-      flowId = crBody.id;
-    }
-
-    const flowJson = JSON.stringify(buildFlowJson(form));
-    const fd = new FormData();
-    fd.set('file', new Blob([flowJson], { type: 'application/json' }), 'flow.json');
-    fd.set('name', 'flow.json');
-    fd.set('asset_type', 'FLOW_JSON');
-    const ar = await fetch(`${GRAPH}/${flowId}/assets`, { method: 'POST', headers, body: fd });
-    const arBody = await ar.json();
-    if (!ar.ok) throw new Error(metaErr(arBody, 'Flow JSON upload failed'));
-    const vErrs = (arBody.validation_errors || []).filter(e => e.error);
-    if (vErrs.length) throw new Error('Flow validation: ' + vErrs.map(e => e.message).join('; ').slice(0, 300));
-
-    const pr = await fetch(`${GRAPH}/${flowId}/publish`, { method: 'POST', headers });
-    const prBody = await pr.json();
-    if (!pr.ok || prBody.success === false) throw new Error(metaErr(prBody, 'Flow publish failed'));
-
-    form.waFlow = { flowId, status: 'published', error: '' };
-    await form.save();
+    
+    await syncFlowToMeta(form, req.workspace);
     res.json({ success: true, data: form });
   } catch (error) {
     try {
       const form = await Form.findOne({ _id: req.params.id, workspace: req.workspace._id });
-      if (form) { form.waFlow = { ...(form.waFlow?.toObject?.() || {}), status: 'failed', error: error.message }; await form.save(); }
+      if (form) {
+        form.waFlow = { ...(form.waFlow?.toObject?.() || {}), status: 'failed', error: error.message };
+        await form.save();
+      }
     } catch { /* ignore */ }
     res.status(500).json({ success: false, message: error.message });
   }
