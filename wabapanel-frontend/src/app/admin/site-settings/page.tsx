@@ -284,7 +284,7 @@ export default function SiteSettingsPage() {
         <div className="space-y-4 max-w-2xl">
           <h3 className="font-semibold text-gray-800">Business Information</h3>
           <p className="text-sm text-gray-500 -mt-2">This info appears across the entire website. Change once, updates everywhere.</p>
-          <Field label="Business Name" desc="Shows in navbar, footer, copyright, emails"><input type="text" value={settings.appName || ''} onChange={e => setS('appName', e.target.value)} className={ic} placeholder="KKHS Media" autoComplete="off" /></Field>
+          <Field label="Business Name" desc="Shows in navbar, footer, copyright, emails"><input type="text" value={settings.appName || ''} onChange={e => setS('appName', e.target.value)} className={ic} placeholder="Your Site" autoComplete="off" /></Field>
           <Field label="Tagline" desc="Short description below logo"><input type="text" value={settings.tagline || ''} onChange={e => setS('tagline', e.target.value)} className={ic} placeholder="WhatsApp Business Platform" autoComplete="off" /></Field>
           <Field label="Business Email" desc="Shown on contact page and in emails"><input type="email" value={settings.appEmail || ''} onChange={e => setS('appEmail', e.target.value)} className={ic} placeholder="info@yourcompany.com" autoComplete="off" /></Field>
           <Field label="Website URL"><input type="url" value={settings.appUrl || ''} onChange={e => setS('appUrl', e.target.value)} className={ic} placeholder="https://yoursite.com" autoComplete="off" /></Field>

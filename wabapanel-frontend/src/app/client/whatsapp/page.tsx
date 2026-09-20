@@ -6,6 +6,7 @@ import Input from '@/components/ui/Input';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import { workspaceApi } from '@/lib/api';
+import { getSocket } from '@/lib/socket';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
@@ -43,6 +44,28 @@ const MetaSignupButton = ({ label, hint, onClick, loading, tone = 'facebook' }: 
   </button>
 );
 
+// FEAT-02: live number health (Workspace numberHealth, main + extra numbers) and ONE colour mapping for
+// every Meta status: bad states (RED, BANNED, FLAGGED, RESTRICTED, DECLINED, EXPIRED, ...) are red.
+interface NumberHealth {
+  status?: string; qualityRating?: string; messagingLimitTier?: string; messagingLimitScope?: string; nameStatus?: string;
+  verifiedName?: string; codeVerificationStatus?: string; healthStatus?: { canSendMessage?: string }; wabaReviewStatus?: string;
+  wabaBanState?: string; lastEvent?: { field?: string; event?: string; at?: string }; lastSyncedAt?: string; lastSyncError?: string;
+}
+type ExtraNumber = { phoneNumberId: string; phoneNumber: string; displayName: string; accessToken?: string; wabaId?: string; numberHealth?: NumberHealth };
+const BAD_STATES = ['RED', 'BANNED', 'FLAGGED', 'RESTRICTED', 'DECLINED', 'REJECTED', 'DISABLED', 'DISABLE', 'BLOCKED', 'EXPIRED', 'DISCONNECTED', 'DELETED', 'FAILED'];
+const OK_STATES = ['GREEN', 'CONNECTED', 'APPROVED', 'VERIFIED', 'AVAILABLE', 'AVAILABLE_WITHOUT_REVIEW'];
+const WARN_STATES = ['YELLOW', 'PENDING', 'PENDING_REVIEW', 'LIMITED', 'NOT_VERIFIED', 'UNVERIFIED', 'MIGRATED', 'IN_APPEAL', 'DEFERRED'];
+const statusVariant = (v?: string): 'success' | 'warning' | 'danger' | 'default' => {
+  const s = String(v || '').toUpperCase();
+  if (!s) return 'default';
+  if (BAD_STATES.includes(s)) return 'danger';
+  if (OK_STATES.includes(s)) return 'success';
+  if (WARN_STATES.includes(s)) return 'warning';
+  return 'default';
+};
+const isRestricted = (h?: NumberHealth) => !!h && ((/DISABLE|BAN/i.test(h.wabaBanState || '') && !/AVAILABLE|LIMITED/i.test(h.healthStatus?.canSendMessage || ''))
+  || String(h.status || '').toUpperCase() === 'BANNED' || String(h.healthStatus?.canSendMessage || '').toUpperCase() === 'BLOCKED');
+
 export default function WhatsAppPage() {
   const { currentWorkspace } = useAuthStore();
   const wa = currentWorkspace?.whatsapp;
@@ -53,7 +76,8 @@ export default function WhatsAppPage() {
   });
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [extraNumbers, setExtraNumbers] = useState<{ phoneNumberId: string; phoneNumber: string; displayName: string; accessToken?: string; wabaId?: string }[]>(wa?.extraNumbers || []);
+  const [extraNumbers, setExtraNumbers] = useState<ExtraNumber[]>((wa?.extraNumbers || []) as ExtraNumber[]);
+  const nh = (wa as unknown as { numberHealth?: NumberHealth } | undefined)?.numberHealth;
   const [newNum, setNewNum] = useState({ phoneNumberId: '', phoneNumber: '', displayName: '', accessToken: '', wabaId: '' });
   const [diffWaba, setDiffWaba] = useState(false);
   const [numSaving, setNumSaving] = useState(false);
@@ -110,6 +134,7 @@ export default function WhatsAppPage() {
     remaining24h: number;
     throughputLevel: string;
     maxMessagesPerSecond: number;
+    metaThroughputMps?: number;
     settings: {
       enabled: boolean; marketingCooldownHours: number; failCooldownHours: number;
       respectTier: boolean; messagesPerSecond: number; dailyUniqueCapOverride: number;
@@ -155,6 +180,26 @@ export default function WhatsAppPage() {
     if (wa?.isConnected && currentWorkspace?._id) { loadHealth(); loadLimits(); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wa?.isConnected, currentWorkspace?._id]);
+
+  // FEAT-02: keep the additional-number rows in step with the store (live updates below)
+  useEffect(() => { setExtraNumbers((wa?.extraNumbers || []) as ExtraNumber[]); }, [wa?.extraNumbers]);
+
+  // FEAT-02: Meta number events and the background refresh emit `wa_number_updated`; reload the workspace (debounced)
+  useEffect(() => {
+    const s = getSocket();
+    const wsId = currentWorkspace?._id;
+    if (!s || !wsId) return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const onUpdate = (p: { workspaceId?: string }) => {
+      if (p?.workspaceId && p.workspaceId !== wsId) return;
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        workspaceApi.get(wsId).then(r => { if (r.data?.data) useAuthStore.setState({ currentWorkspace: r.data.data }); }).catch(() => {});
+      }, 800);
+    };
+    s.on('wa_number_updated', onUpdate);
+    return () => { s.off('wa_number_updated', onUpdate); if (t) clearTimeout(t); };
+  }, [currentWorkspace?._id]);
 
   const limitLabel = (tier?: string) => {
     if (!tier) return 'Unknown';
@@ -223,7 +268,7 @@ export default function WhatsAppPage() {
       const updatedWs = res.data.data;
       if (updatedWs) {
         useAuthStore.setState({ currentWorkspace: updatedWs });
-        toast.success('Details refreshed from Meta');
+        toast.success('All numbers refreshed from Meta');
       }
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -343,7 +388,8 @@ export default function WhatsAppPage() {
 
     if (!currentWorkspace || !confirm('Disconnect WhatsApp?')) return;
     try {
-      await workspaceApi.updateWhatsApp(currentWorkspace._id, { isConnected: false, connectionMethod: '' });
+      // ADM-21: the disconnect route also unsubscribes the app from the WABA (workspaceApi.disconnectWhatsApp from WS-11)
+      await workspaceApi.disconnectWhatsApp(currentWorkspace._id);
       toast.success('Disconnected');
       window.location.reload();
     } catch { toast.error('Failed'); } finally { setSubmitting(false); }
@@ -387,7 +433,9 @@ export default function WhatsAppPage() {
           else toast.success(coexistence ? 'WhatsApp Business App number connected!' : 'WhatsApp connected via Embedded Signup!');
           const updatedWs = res.data.data;
           if (updatedWs) useAuthStore.setState({ currentWorkspace: { ...currentWorkspace, whatsapp: { ...currentWorkspace?.whatsapp, isConnected: true, connectionMethod: coexistence ? 'coexistence' : 'embedded', ...updatedWs } } as typeof currentWorkspace });
-          window.location.reload();
+          // FEAT-03: a WABA change drops old-account extras / Pay config; show the notice before reloading
+          if (updatedWs?.notice) toast(updatedWs.notice, { duration: 6000 });
+          setTimeout(() => window.location.reload(), updatedWs?.notice ? 4000 : 0);
         }).catch((err: unknown) => {
           const error = err as { response?: { data?: { message?: string } } };
           toast.error(error.response?.data?.message || 'Embedded signup failed');
@@ -447,7 +495,14 @@ export default function WhatsAppPage() {
               <p className="text-sm text-amber-700">Display Name / Phone Number not available — your Access Token may have expired. Update your token or click Refresh.</p>
             </div>
           )}
-          <div className="flex justify-end gap-2 mb-3">
+          {isRestricted(nh) && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg mb-4 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <p className="text-sm text-red-700">Meta has restricted or banned this WhatsApp account{nh?.wabaBanState ? ` (${nh.wabaBanState})` : ''} — messages cannot be sent. Check WhatsApp Manager / Meta Business Support.</p>
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-2 mb-3">
+            {nh?.lastSyncedAt && <span className="text-[11px] text-gray-400">Last synced with Meta {new Date(nh.lastSyncedAt).toLocaleString()}</span>}
             {wa.connectionMethod === 'coexistence' && (
               <button onClick={handleImportAppChats} disabled={importing}
                 title="Ask WhatsApp to send the contacts and chat history from the WhatsApp Business App"
@@ -458,7 +513,7 @@ export default function WhatsAppPage() {
             )}
             <button onClick={handleRefreshDetails} disabled={refreshing}
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors">
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {refreshing ? 'Refreshing...' : 'Refresh Details'}
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {refreshing ? 'Refreshing...' : 'Refresh from Meta'}
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -497,9 +552,10 @@ export default function WhatsAppPage() {
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
               <p className="text-xs text-gray-500">Quality Rating</p>
-              <Badge variant={wa.qualityRating === 'GREEN' ? 'success' : wa.qualityRating === 'YELLOW' ? 'warning' : 'default'}>
-                {wa.qualityRating || 'N/A'}
+              <Badge variant={statusVariant(nh?.qualityRating || wa.qualityRating)}>
+                {nh?.qualityRating || wa.qualityRating || 'N/A'}
               </Badge>
+              {nh?.status && <Badge variant={statusVariant(nh.status)} className="ml-1.5">{nh.status}</Badge>}
             </div>
             <div className="p-4 bg-gray-50 rounded-lg">
               <p className="text-xs text-gray-500">Phone Number ID</p>
@@ -592,10 +648,10 @@ export default function WhatsAppPage() {
                   <p className="font-semibold text-sm">
                     {limits?.dailyUniqueCapSource === 'manual'
                       ? `${limits.dailyUniqueCap.toLocaleString()} / 24hr`
-                      : limitLabel(health.phone?.messaging_limit_tier)}
+                      : limitLabel((nh?.messagingLimitScope === 'portfolio' && nh.messagingLimitTier) || health.phone?.messaging_limit_tier)}
                   </p>
                   <p className="text-[10px] text-gray-400">
-                    unique customers / 24hr (marketing)
+                    {nh?.messagingLimitScope === 'portfolio' ? 'portfolio-wide, ' : ''}unique customers / 24hr (marketing)
                     {limits?.dailyUniqueCapSource === 'manual'
                       ? ` — set manually; Cloud API reports ${limitLabel(health.phone?.messaging_limit_tier)}`
                       : ''}
@@ -603,7 +659,7 @@ export default function WhatsAppPage() {
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Quality Rating</p>
-                  <Badge variant={health.phone?.quality_rating === 'GREEN' ? 'success' : health.phone?.quality_rating === 'YELLOW' ? 'warning' : health.phone?.quality_rating === 'RED' ? 'danger' : 'default'}>
+                  <Badge variant={statusVariant(health.phone?.quality_rating)}>
                     {health.phone?.quality_rating || 'N/A'}
                   </Badge>
                 </div>
@@ -630,7 +686,7 @@ export default function WhatsAppPage() {
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Number Status</p>
-                  <Badge variant={health.phone?.status === 'CONNECTED' ? 'success' : 'default'}>{health.phone?.status || 'N/A'}</Badge>
+                  <Badge variant={statusVariant(health.phone?.status)}>{health.phone?.status || 'N/A'}</Badge>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Throughput</p>
@@ -639,11 +695,11 @@ export default function WhatsAppPage() {
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">WABA Review</p>
-                  <Badge variant={health.waba?.account_review_status === 'APPROVED' ? 'success' : 'warning'}>{health.waba?.account_review_status || 'N/A'}</Badge>
+                  <Badge variant={statusVariant(health.waba?.account_review_status)}>{health.waba?.account_review_status || 'N/A'}</Badge>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1 flex items-center gap-1"><ShieldCheck className="w-3 h-3" /> Business Verification</p>
-                  <Badge variant={health.waba?.business_verification_status === 'verified' ? 'success' : 'default'}>{health.waba?.business_verification_status || 'N/A'}</Badge>
+                  <Badge variant={statusVariant(health.waba?.business_verification_status)}>{health.waba?.business_verification_status || 'N/A'}</Badge>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <p className="text-xs text-gray-500 mb-1">Connection Type</p>
@@ -725,7 +781,7 @@ export default function WhatsAppPage() {
               </div>
               <div className="p-4 bg-gray-50 rounded-lg">
                 <p className="text-xs text-gray-500 mb-1">Max speed (Meta)</p>
-                <p className="font-semibold text-sm">{limits.maxMessagesPerSecond} msg / second</p>
+                <p className="font-semibold text-sm">{limits.metaThroughputMps || limits.maxMessagesPerSecond} msg / second</p>
                 <p className="text-[10px] text-gray-400">Throughput: {limits.throughputLevel || 'STANDARD'}</p>
               </div>
               <div className="p-4 bg-gray-50 rounded-lg">
@@ -788,6 +844,16 @@ export default function WhatsAppPage() {
                 <div>
                   <p className="text-sm font-medium">{n.displayName || n.phoneNumber || 'Number ' + (i + 2)}{n.accessToken ? <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 align-middle">Different WABA</span> : null}</p>
                   <p className="text-xs text-gray-500 font-mono">{n.phoneNumberId}{n.phoneNumber ? ' · ' + n.phoneNumber : ''}</p>
+                  {n.numberHealth && (n.numberHealth.qualityRating || n.numberHealth.status || n.numberHealth.lastSyncError) ? (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      {n.numberHealth.verifiedName ? <span className="text-[11px] text-gray-500">{n.numberHealth.verifiedName}</span> : null}
+                      {n.numberHealth.qualityRating ? <Badge variant={statusVariant(n.numberHealth.qualityRating)}>{n.numberHealth.qualityRating}</Badge> : null}
+                      {n.numberHealth.status ? <Badge variant={statusVariant(n.numberHealth.status)}>{n.numberHealth.status}</Badge> : null}
+                      {n.numberHealth.nameStatus && n.numberHealth.nameStatus !== 'APPROVED' ? <Badge variant={statusVariant(n.numberHealth.nameStatus)}>Name: {n.numberHealth.nameStatus}</Badge> : null}
+                      {isRestricted(n.numberHealth) ? <Badge variant="danger">Restricted by Meta</Badge> : null}
+                      {n.numberHealth.lastSyncError ? <span className="text-[11px] text-amber-600">{n.numberHealth.lastSyncError}</span> : null}
+                    </div>
+                  ) : null}
                 </div>
                 <button onClick={() => saveExtraNumbers(extraNumbers.filter((_, j) => j !== i))} disabled={numSaving}
                   className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded-lg hover:bg-red-50">Remove</button>

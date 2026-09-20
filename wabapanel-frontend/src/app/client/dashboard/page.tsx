@@ -11,7 +11,9 @@ import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import { dashboardApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import useKkhsTheme from '@/lib/useKkhsTheme';
+import KkhsDashboard, { KkhsWidgets } from '@/components/kkhs/KkhsDashboard';
+import type * as RechartsModule from 'recharts'; // PERF-16: recharts is loaded on demand below
 
 interface DashboardData {
   contacts: number;
@@ -39,6 +41,10 @@ interface DashboardData {
   dueReminders?: Array<{ _id: string; text: string; remindAt: string; contact?: { name?: string; phone?: string } }>;
   resolvedCount?: number;
   botFlowsActive?: number;
+  responseTime?: { avgMinutes: number; medianMinutes: number; samples: number };
+  hourlyActivity?: Array<{ hour: number; count: number }>;
+  typeBreakdown?: Array<{ source: string; count: number }>;
+  widgets?: KkhsWidgets | null;
 }
 
 const COLORS = ['#10B981', '#3B82F6', '#8B5CF6', '#F59E0B', '#EF4444'];
@@ -62,6 +68,11 @@ export default function DashboardPage() {
   const { user, currentWorkspace } = useAuthStore();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  // PERF-16: load the chart library in its own chunk, after the page shell
+  const [rc, setRc] = useState<typeof RechartsModule | null>(null);
+  useEffect(() => { import('recharts').then((mod) => setRc(mod)).catch(() => {}); }, []);
+  const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } = rc || ({} as typeof RechartsModule);
+  const kkhs = useKkhsTheme();
 
   useEffect(() => {
     const fetchDashboard = async () => {
@@ -98,6 +109,24 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {kkhs ? (
+        <KkhsDashboard
+          userName={user?.name}
+          widgets={data?.widgets}
+          open={data?.conversations?.active || 0}
+          resolved={data?.resolvedCount || 0}
+          today={data?.today || { sent: 0, received: 0 }}
+          spend={data?.spend || 0}
+          responseTime={data?.responseTime}
+          hourly={data?.hourlyActivity}
+          typeBreakdown={data?.typeBreakdown}
+          templatesRejected={data?.templates?.rejected || 0}
+          dueReminders={data?.dueReminders?.length || 0}
+          recentCampaign={data?.recentCampaigns?.[0] || null}
+          plan={typeof user?.plan === 'object' ? (user.plan as { name?: string; price?: number; interval?: string }) : null}
+          planExpiry={user?.planExpiry || null}
+        />
+      ) : (
       <div className="page-hero flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">Dashboard</h1>
@@ -115,6 +144,7 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+      )}
 
       {(() => {
         const plan = (user as unknown as { plan?: { price?: number; name?: string } })?.plan;
@@ -285,7 +315,7 @@ export default function DashboardPage() {
         <Card className="lg:col-span-2">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Message Analytics (30 days)</h3>
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+            {rc && <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                 <XAxis dataKey="date" fontSize={12} />
@@ -294,14 +324,14 @@ export default function DashboardPage() {
                 <Bar dataKey="sent" fill="#10B981" name="Sent" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="received" fill="#3B82F6" name="Received" radius={[4, 4, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>}
           </div>
         </Card>
 
         <Card>
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Message Status</h3>
           <div className="h-64">
-            {pieData.length ? (
+            {pieData.length ? (rc &&
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
@@ -321,7 +351,7 @@ export default function DashboardPage() {
         <Card>
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Contact Growth (30 days)</h3>
           <div className="h-56">
-            {contactData.length ? (
+            {contactData.length ? (rc &&
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={contactData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />

@@ -35,12 +35,20 @@ function LoginForm() {
   };
 
   // Auto-login with token from admin "Login as Vendor" button
+  // ADM-14: the token is handed over in a one-time localStorage key (?impersonate=1), never
+  // in the URL. A legacy ?token= link is still accepted, but removed from the URL/history.
   useEffect(() => {
-    const token = searchParams.get('token');
+    let token = searchParams.get('token');
+    if (searchParams.get('impersonate') === '1') {
+      token = localStorage.getItem('impersonateToken');
+      localStorage.removeItem('impersonateToken');
+    }
+    if (searchParams.get('token') || searchParams.get('impersonate')) router.replace('/auth/login');
     if (token) {
-      // Save current admin token so we can switch back
+      // Save current admin token so we can switch back (keep an existing one: never
+      // overwrite the real admin token with a vendor token from an earlier login-as)
       const currentToken = localStorage.getItem('token');
-      if (currentToken && currentToken !== token) {
+      if (currentToken && currentToken !== token && !localStorage.getItem('adminToken')) {
         localStorage.setItem('adminToken', currentToken);
       }
       localStorage.setItem('token', token);

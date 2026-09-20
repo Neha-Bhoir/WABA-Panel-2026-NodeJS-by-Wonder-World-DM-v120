@@ -31,6 +31,12 @@ export default function MediaLibraryPage() {
 
   const formatSize = (bytes: number) => { if (bytes < 1024) return bytes + " B"; if (bytes < 1048576) return (bytes / 1024).toFixed(1) + " KB"; return (bytes / 1048576).toFixed(1) + " MB"; };
 
+  const thumbUrl = (f: MediaFile) => {
+    const m = f.url.match(/^(.*?)(?:\/api)?\/uploads\/([^/?#]+)$/);
+    if (!m) return f.url.startsWith("http") ? f.url : `${(process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/api$/, '')}${f.url}`;
+    const origin = m[1] || (process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/api$/, '');
+    return `${origin}/api/uploads/thumb/${m[2]}`;
+  };
   const fullUrl = (f: MediaFile) => {
     if (f.url.startsWith("http")) return f.url;
     const base = (process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/api$/, '');
@@ -116,7 +122,7 @@ export default function MediaLibraryPage() {
                   className="absolute top-2 left-2 z-10 w-4 h-4 accent-emerald-600"
                 />
                 {f.type === "image" ? (
-                  <img src={f.url.startsWith("http") ? f.url : `${(process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/api$/, '')}${f.url}`} alt={f.name} className="w-full h-full object-cover" />
+                  <img src={thumbUrl(f)} alt={f.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 ) : (
                   <div className="text-center p-4">
                     <svg className="w-12 h-12 mx-auto text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>

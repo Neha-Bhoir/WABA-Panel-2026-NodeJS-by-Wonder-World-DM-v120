@@ -40,7 +40,7 @@ export default function AdminCouponsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div><h1 className="text-2xl font-bold text-gray-900">Coupons</h1><p className="text-sm text-gray-500 mt-1">Discount codes customers can apply when buying a plan</p></div>
-        <button onClick={() => setShowForm(true)} className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700"><Plus className="w-4 h-4" /> New Coupon</button>
+        <button onClick={() => setShowForm(true)} className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 whitespace-nowrap shrink-0"><Plus className="w-4 h-4" /> New Coupon</button>
       </div>
 
       {showForm && (
@@ -71,7 +71,7 @@ export default function AdminCouponsPage() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border overflow-hidden">
+      <div className="bg-white rounded-xl border overflow-x-auto">
         {loading ? <div className="text-center py-10 text-gray-400 text-sm">Loading...</div> : coupons.length === 0 ? (
           <div className="text-center py-10"><Ticket className="w-8 h-8 text-gray-300 mx-auto mb-2" /><p className="text-gray-500 text-sm">No coupons yet</p></div>
         ) : (
@@ -94,7 +94,11 @@ export default function AdminCouponsPage() {
                   <td className="px-4 py-3 text-center">{c.usedCount}{c.maxUses > 0 ? ` / ${c.maxUses}` : ""}</td>
                   <td className="px-4 py-3 text-xs text-gray-500">{c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : "Never"}</td>
                   <td className="px-4 py-3 text-center">
-                    <button onClick={() => toggle(c)} className={`px-2 py-0.5 rounded-full text-xs font-medium ${c.isActive ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{c.isActive ? "Active" : "Inactive"}</button>
+                    {(() => {
+                      // ADM-28: show what checkout will actually do (the backend rejects expired / used-up codes).
+                      const st = !c.isActive ? "Inactive" : (c.expiresAt && new Date(c.expiresAt) < new Date()) ? "Expired" : (c.maxUses > 0 && c.usedCount >= c.maxUses) ? "Used up" : "Active";
+                      return <button onClick={() => toggle(c)} title={c.isActive ? "Click to deactivate" : "Click to activate"} className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${st === "Active" ? "bg-emerald-100 text-emerald-700" : st === "Inactive" ? "bg-gray-100 text-gray-500" : "bg-amber-100 text-amber-700"}`}>{st}</button>;
+                    })()}
                   </td>
                   <td className="px-4 py-3 text-right"><button onClick={() => remove(c._id)} className="text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button></td>
                 </tr>

@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from "react";
-import { Activity, Database, Download, Trash2, RefreshCw, AlertTriangle, HeartPulse, Lightbulb, Globe } from "lucide-react";
-import { platformApi } from "@/lib/api";
+import { Activity, Database, Download, Trash2, RefreshCw, AlertTriangle, HeartPulse, Lightbulb, Globe, Cloud } from "lucide-react";
+import api, { platformApi } from "@/lib/api";
 import toast from "react-hot-toast";
 
 interface Health {
@@ -11,6 +11,16 @@ interface Health {
   pm2: { name: string; status: string; uptime: number; restarts: number; memory: number; cpu: number }[];
 }
 interface Backup { name: string; size: number; createdAt: string; }
+// FEAT-04: off-site backup status (secrets are never returned: masked strings / booleans only)
+interface BackupCfg {
+  enabled: boolean; target: string; time: string; keepLocal: number; keepRemote: number;
+  encryptBackups: boolean; encryptionPassphrase: string; alertEmail: string;
+  google: { connected: boolean; clientId: string; clientSecret: string; usesLoginClient: boolean; folderId: string; connectedAt: string | null; redirectUri: string };
+  running: boolean; lastRunStartedAt: string | null; lastSuccessAt: string | null;
+  lastRun: { status: string; target: string; startedAt: string | null; finishedAt: string | null; sizeBytes: number; remoteFileId: string; error: string };
+  stale: boolean;
+}
+const errMsg = (e: unknown, d: string) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message || d;
 interface HealthReport {
   generated: string;
   version: string;
@@ -72,8 +82,18 @@ export default function AdminSystemPage() {
   const [report, setReport] = useState<HealthReport | null>(null);
   const [repLoading, setRepLoading] = useState(true);
   const [repErr, setRepErr] = useState("");
+  const [bcfg, setBcfg] = useState<BackupCfg | null>(null);
+  const [bform, setBform] = useState({ enabled: false, time: "02:30", keepLocal: "10", keepRemote: "14", encryptBackups: false, encryptionPassphrase: "", alertEmail: "", clientId: "", clientSecret: "" });
+  const [savingB, setSavingB] = useState(false);
+
+  const loadBackup = () => api.get("/platform/admin/backup/settings").then(r => {
+    const d: BackupCfg = r.data.data;
+    setBcfg(d);
+    setBform({ enabled: d.enabled && d.target === "gdrive", time: d.time || "02:30", keepLocal: String(d.keepLocal ?? 10), keepRemote: String(d.keepRemote ?? 14), encryptBackups: !!d.encryptBackups, encryptionPassphrase: "", alertEmail: d.alertEmail || "", clientId: d.google.clientId || "", clientSecret: "" });
+  }).catch(() => {});
 
   const load = () => {
+    loadBackup();
     Promise.all([
       platformApi.adminHealth().then(r => setHealth(r.data.data)).catch(() => {}),
       platformApi.adminBackups().then(r => setBackups(r.data.data || [])).catch(() => {}),
@@ -89,6 +109,40 @@ export default function AdminSystemPage() {
   };
 
   useEffect(() => { load(); loadReport(false); }, []);
+
+  // Result of the Google OAuth round trip (the callback redirects back here).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const d = q.get("drive");
+    if (d === "connected") toast.success("Google Drive connected");
+    else if (d === "error") toast.error(q.get("message") || "Google Drive connection failed");
+    if (d) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const saveBackupCfg = async () => {
+    setSavingB(true);
+    try {
+      await api.put("/platform/admin/backup/settings", {
+        enabled: bform.enabled, target: bform.enabled ? "gdrive" : "local", time: bform.time,
+        keepLocal: Number(bform.keepLocal), keepRemote: Number(bform.keepRemote), alertEmail: bform.alertEmail,
+        encryptBackups: bform.encryptBackups, encryptionPassphrase: bform.encryptionPassphrase,
+        clientId: bform.clientId, clientSecret: bform.clientSecret,
+      });
+      toast.success("Backup settings saved"); loadBackup();
+    } catch (e: unknown) { toast.error(errMsg(e, "Save failed")); }
+    finally { setSavingB(false); }
+  };
+
+  const connectDrive = async () => {
+    try { const r = await api.post("/platform/admin/backup/google/connect"); window.location.assign(r.data.data.url); }
+    catch (e: unknown) { toast.error(errMsg(e, "Could not start Google sign-in")); }
+  };
+
+  const disconnectDrive = async () => {
+    if (!confirm("Disconnect Google Drive? Existing files in Drive are kept.")) return;
+    try { await api.post("/platform/admin/backup/google/disconnect"); toast.success("Disconnected"); loadBackup(); }
+    catch (e: unknown) { toast.error(errMsg(e, "Failed")); }
+  };
 
   const runBackup = async () => {
     setRunning(true);
@@ -176,7 +230,7 @@ export default function AdminSystemPage() {
               const rows = Object.keys(report.metrics).filter(k => /^web\.row\.\d+$/.test(k)).sort().map(k => report.metrics[k].split("|"));
               if (rows.length === 0) return null;
               return (
-                <div className="border rounded-lg overflow-hidden">
+                <div className="border rounded-lg overflow-x-auto">
                   <p className="text-xs font-semibold text-gray-700 flex items-center gap-1.5 px-3 py-2 border-b bg-gray-50"><Globe className="w-3.5 h-3.5 text-emerald-600" /> Websites</p>
                   <table className="w-full text-xs">
                     <thead className="bg-gray-50 border-b text-gray-500"><tr><th className="text-left px-3 py-1.5">URL</th><th className="text-left px-3 py-1.5">HTTP</th><th className="text-left px-3 py-1.5">Response</th><th className="text-left px-3 py-1.5">SSL expiry</th><th className="text-left px-3 py-1.5">Issuer</th><th className="text-left px-3 py-1.5">CDN</th></tr></thead>
@@ -235,7 +289,7 @@ export default function AdminSystemPage() {
           <div className="bg-white rounded-xl border overflow-hidden">
             <div className="px-4 py-3 border-b bg-gray-50 flex items-center gap-2"><Activity className="w-4 h-4 text-emerald-600" /><h2 className="text-sm font-semibold text-gray-800">Processes</h2></div>
             {(health?.pm2 || []).length === 0 ? <p className="text-sm text-gray-400 p-4">Process information unavailable</p> : (
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto"><table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b"><tr><th className="text-left px-4 py-2 font-medium text-gray-600">Name</th><th className="text-left px-4 py-2 font-medium text-gray-600">Status</th><th className="text-left px-4 py-2 font-medium text-gray-600">Uptime</th><th className="text-left px-4 py-2 font-medium text-gray-600">Restarts</th><th className="text-left px-4 py-2 font-medium text-gray-600">Memory</th><th className="text-left px-4 py-2 font-medium text-gray-600">CPU</th></tr></thead>
                 <tbody className="divide-y">
                   {health!.pm2.map(p => (
@@ -249,14 +303,14 @@ export default function AdminSystemPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
 
           {/* Backups */}
           <div className="bg-white rounded-xl border overflow-hidden">
             <div className="px-4 py-3 border-b bg-gray-50 flex items-center justify-between">
-              <div className="flex items-center gap-2"><Database className="w-4 h-4 text-emerald-600" /><h2 className="text-sm font-semibold text-gray-800">Database Backups</h2><span className="text-xs text-gray-400">(auto daily, last 10 kept)</span></div>
+              <div className="flex items-center gap-2"><Database className="w-4 h-4 text-emerald-600" /><h2 className="text-sm font-semibold text-gray-800">Database Backups</h2><span className="text-xs text-gray-400">(auto daily{bcfg ? ` at ${bcfg.time}, last ${bcfg.keepLocal} kept` : ""})</span></div>
               <button onClick={runBackup} disabled={running} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-medium hover:bg-emerald-700 disabled:opacity-50">{running ? "Running..." : "Backup Now"}</button>
             </div>
             {backups.length === 0 ? <p className="text-sm text-gray-400 p-4">No backups yet — click &quot;Backup Now&quot; to create the first one</p> : (
@@ -273,6 +327,47 @@ export default function AdminSystemPage() {
               </div>
             )}
           </div>
+
+          {/* Off-site backup to Google Drive (FEAT-04) */}
+          {bcfg && (
+            <div className="bg-white rounded-xl border overflow-hidden">
+              <div className="px-4 py-3 border-b bg-gray-50 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2"><Cloud className="w-4 h-4 text-emerald-600" /><h2 className="text-sm font-semibold text-gray-800">Off-site Backup (Google Drive)</h2></div>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${bcfg.running ? "bg-blue-100 text-blue-700" : bcfg.stale ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
+                  {bcfg.running ? "Backup running…" : bcfg.stale ? "No successful backup in the last 26h" : "Healthy"}
+                </span>
+              </div>
+              <div className="p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                  <div><p className="text-xs text-gray-500">Last successful backup</p><p className="font-medium text-gray-800">{bcfg.lastSuccessAt ? new Date(bcfg.lastSuccessAt).toLocaleString() : "Never"}</p></div>
+                  <div>
+                    <p className="text-xs text-gray-500">Last run</p>
+                    <p className={`font-medium ${bcfg.lastRun.status === "failed" ? "text-red-600" : "text-gray-800"}`}>{bcfg.lastRun.status || "—"}{bcfg.lastRun.target ? ` · ${bcfg.lastRun.target === "gdrive" ? "Google Drive" : "local only"}` : ""}{bcfg.lastRun.sizeBytes ? ` · ${fmtBytes(bcfg.lastRun.sizeBytes)}` : ""}</p>
+                    {bcfg.lastRun.error && <p className="text-xs text-red-600 break-words">{bcfg.lastRun.error}</p>}
+                  </div>
+                  <div><p className="text-xs text-gray-500">Google Drive</p><p className={`font-medium ${bcfg.google.connected ? "text-emerald-600" : "text-gray-500"}`}>{bcfg.google.connected ? `Connected${bcfg.google.connectedAt ? " · " + new Date(bcfg.google.connectedAt).toLocaleDateString() : ""}` : "Not connected"}</p></div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <label className="flex items-center gap-2 text-sm md:col-span-3"><input type="checkbox" checked={bform.enabled} onChange={e => setBform({ ...bform, enabled: e.target.checked })} className="rounded text-emerald-600" /> Upload every backup to Google Drive</label>
+                  <div><label className="text-xs text-gray-500 block mb-1">Daily backup time (server time)</label><input type="time" value={bform.time} onChange={e => setBform({ ...bform, time: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                  <div><label className="text-xs text-gray-500 block mb-1">Keep on this server</label><input type="number" min={1} max={365} value={bform.keepLocal} onChange={e => setBform({ ...bform, keepLocal: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                  <div><label className="text-xs text-gray-500 block mb-1">Keep in Google Drive</label><input type="number" min={1} max={365} value={bform.keepRemote} onChange={e => setBform({ ...bform, keepRemote: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                  <div><label className="text-xs text-gray-500 block mb-1">Google OAuth Client ID</label><input value={bform.clientId} onChange={e => setBform({ ...bform, clientId: e.target.value })} placeholder={bcfg.google.usesLoginClient ? "Using the Google Login client" : "xxxx.apps.googleusercontent.com"} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                  <div><label className="text-xs text-gray-500 block mb-1">Client Secret</label><input type="password" autoComplete="new-password" value={bform.clientSecret} onChange={e => setBform({ ...bform, clientSecret: e.target.value })} placeholder={bcfg.google.clientSecret || "Client secret"} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                  <div><label className="text-xs text-gray-500 block mb-1">Failure alert email (default: super admins)</label><input type="email" value={bform.alertEmail} onChange={e => setBform({ ...bform, alertEmail: e.target.value })} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bform.encryptBackups} onChange={e => setBform({ ...bform, encryptBackups: e.target.checked })} className="rounded text-emerald-600" /> Encrypt the Drive copy (AES-256)</label>
+                  <div className="md:col-span-2"><label className="text-xs text-gray-500 block mb-1">Encryption passphrase (keep it safe — needed to restore)</label><input type="password" autoComplete="new-password" value={bform.encryptionPassphrase} onChange={e => setBform({ ...bform, encryptionPassphrase: e.target.value })} placeholder={bcfg.encryptionPassphrase ? "•••• (unchanged)" : "At least 8 characters"} className="w-full border rounded-lg px-3 py-2 text-sm" /></div>
+                </div>
+                <p className="text-xs text-gray-500">Authorized redirect URI for your Google Cloud OAuth client: <code className="break-all bg-gray-100 px-1 rounded">{bcfg.google.redirectUri}</code>. Publish the consent screen (in &quot;Testing&quot; Google expires the connection after 7 days).</p>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={saveBackupCfg} disabled={savingB} className="px-3 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap">{savingB ? "Saving..." : "Save settings"}</button>
+                  {bcfg.google.connected
+                    ? <button onClick={disconnectDrive} className="px-3 py-2 border rounded-lg text-sm text-red-600 hover:bg-red-50 whitespace-nowrap">Disconnect Google Drive</button>
+                    : <button onClick={connectDrive} className="px-3 py-2 border rounded-lg text-sm text-gray-700 hover:bg-gray-50 whitespace-nowrap">Connect Google Drive</button>}
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

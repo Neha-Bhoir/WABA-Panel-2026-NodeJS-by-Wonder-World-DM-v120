@@ -39,7 +39,7 @@ export interface WorkspaceMember {
 }
 
 export interface WhatsAppConfig {
-  extraNumbers?: { phoneNumberId: string; phoneNumber: string; displayName: string }[];
+  extraNumbers?: { phoneNumberId: string; phoneNumber: string; displayName: string; wabaId?: string }[];
   isConnected: boolean;
   connectionMethod: '' | 'embedded' | 'coexistence' | 'qr' | 'manual';
   wabaId: string;
@@ -85,6 +85,7 @@ export interface PlanLimits {
   messageBots: number;
   campaigns: number;
   aiPrompts: number;
+  aiTokens?: number;
   agents: number;
   conversations: number;
   teams: number;
@@ -165,6 +166,7 @@ export interface Template {
   status: 'pending' | 'approved' | 'rejected';
   components?: TemplateComponent[];
   metaTemplateId?: string;
+  wabaId?: string;
   whatsappTemplateId?: string;
   variables?: string[];
 }

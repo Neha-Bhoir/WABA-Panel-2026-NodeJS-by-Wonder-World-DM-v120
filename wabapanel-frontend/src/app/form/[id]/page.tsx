@@ -180,7 +180,7 @@ export default function PublicFormPage() {
                   type={field.type === 'phone' ? 'tel' : field.type}
                   value={sv(field.label)}
                   onChange={(e) => setValues({...values, [field.label]: e.target.value})}
-                  placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}`}
+                  placeholder={field.placeholder || `Enter ${field.label}`}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition"
                   required={field.required}
                 />
@@ -188,7 +188,7 @@ export default function PublicFormPage() {
                 <textarea
                   value={sv(field.label)}
                   onChange={(e) => setValues({...values, [field.label]: e.target.value})}
-                  placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}`}
+                  placeholder={field.placeholder || `Enter ${field.label}`}
                   rows={4}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition"
                   required={field.required}
@@ -282,7 +282,7 @@ export default function PublicFormPage() {
                   type="text"
                   value={sv(field.label)}
                   onChange={(e) => setValues({...values, [field.label]: e.target.value})}
-                  placeholder={field.placeholder || `Enter ${field.label.toLowerCase()}`}
+                  placeholder={field.placeholder || `Enter ${field.label}`}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition"
                   required={field.required}
                 />

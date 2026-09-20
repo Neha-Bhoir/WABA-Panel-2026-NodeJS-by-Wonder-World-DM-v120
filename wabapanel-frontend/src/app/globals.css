@@ -90,6 +90,13 @@ html.brand-themed .page-hero button.bg-emerald-700 {
 }
 html.brand-themed .page-hero button:hover, html.brand-themed .page-hero label.cursor-pointer:hover { background: #f3f4f6 !important; }
 html.brand-themed .page-hero button svg { color: var(--brand) !important; }
+/* UI-04: segmented toggles in the hero keep a visible selected state (only the selected
+   bg-white button stays white; the others show their own unselected look) */
+.page-hero .bg-gray-100 > button:not(.bg-white), .page-hero button[aria-pressed="false"], .page-hero button.seg:not(.bg-white) {
+  background: transparent !important;
+  color: #6b7280 !important;
+  box-shadow: none !important;
+}
 .page-hero select, .page-hero input:not([type='file']):not([type='checkbox']) {
   background: rgba(255, 255, 255, 0.95) !important;
   color: #111827 !important;
@@ -272,3 +279,5 @@ html.dark [class*="from-slate-50"], html.dark [class*="to-slate-50"] {
 /* Anything explicitly painted white through an inline style stays readable. */
 html.dark [style*="background-color: #fff"], html.dark [style*="background-color:#fff"],
 html.dark [style*="background: #fff"], html.dark [style*="background:#fff"] { color: #111827 !important; }
+
+@import "../styles/kkhs-2026/index.css";

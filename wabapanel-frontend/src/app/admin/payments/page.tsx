@@ -23,7 +23,7 @@ export default function PaymentsPage() {
   const [customerFilter, setCustomerFilter] = useState('all');
 
   const load = useCallback(() => {
-    adminApi.getPayments().then(r => setPayments(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
+    adminApi.getPayments({ limit: 1000 }).then(r => setPayments(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
     adminApi.getPayments({ gateway: 'manual', status: 'pending' }).then(r => setPending(r.data.data || [])).catch(() => {});
   }, []);
 
@@ -143,12 +143,12 @@ export default function PaymentsPage() {
       </Card>
 
       <Card>
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-lg font-semibold text-gray-900">All Payments</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <label className="text-sm text-gray-600">Customer:</label>
             <select value={customerFilter} onChange={e => setCustomerFilter(e.target.value)}
-              className="px-3 py-1.5 border border-gray-200 rounded-lg text-sm bg-white">
+              className="px-3 py-1.5 border border-gray-200 rounded-lg text-sm bg-white max-w-full">
               <option value="all">All customers</option>
               {customers.map(u => <option key={u.email} value={u.email}>{u.name} ({u.email})</option>)}
             </select>

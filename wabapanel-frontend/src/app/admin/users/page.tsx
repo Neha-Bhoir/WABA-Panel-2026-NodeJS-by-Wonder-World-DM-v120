@@ -59,7 +59,7 @@ export default function UsersPage() {
     { key: 'role', title: 'Role', render: (u: AdminUser) => (
       <Badge variant={u.role === 'super_admin' ? 'danger' : u.role === 'admin' ? 'warning' : 'info'}>{u.role}</Badge>
     )},
-    { key: 'plan', title: 'Plan', render: (u: AdminUser) => u.plan?.name || 'Free' },
+    { key: 'plan', title: 'Plan', render: (u: AdminUser) => (u.role === 'admin' || u.role === 'super_admin') ? <span className="text-gray-400">—</span> : (u.plan?.name || 'Free') },
     { key: 'status', title: 'Status', render: (u: AdminUser) => (
       <Badge variant={u.status === 'active' ? 'success' : u.status === 'suspended' ? 'danger' : 'default'}>{u.status}</Badge>
     )},

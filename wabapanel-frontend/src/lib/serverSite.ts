@@ -52,7 +52,9 @@ export async function publicJson(path: string): Promise<any | null> {
   if (hit && Date.now() - hit.at < TTL) return hit.data;
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 2500);
+    // No cached copy yet (cold start): wait longer rather than paint default branding.
+    const hasFallback = !!hit || diskRead(url) !== null;
+    const t = setTimeout(() => ctrl.abort(), hasFallback ? 2500 : 8000);
     const r = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
     clearTimeout(t);
     if (!r.ok) return hit ? hit.data : diskRead(url);

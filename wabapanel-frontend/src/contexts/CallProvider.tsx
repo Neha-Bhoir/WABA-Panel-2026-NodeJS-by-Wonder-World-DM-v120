@@ -305,7 +305,10 @@ export default function CallProvider({ children }: { children: React.ReactNode }
   // incoming-call card when one arrives (also works after a previous call ended).
   useEffect(() => {
     const busy: CallStatus[] = ['incoming', 'requesting-mic', 'connecting', 'ringing', 'connected'];
-    const iv = setInterval(async () => {
+    // PERF-01: poll every 15 s and only while this tab is visible (calls ring for 45 s),
+    // plus one immediate poll when the tab becomes visible again.
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return;
       if (busy.includes(stateRef.current.status) || pcRef.current) return;
       try {
         const r = await aiCallingApi.getIncoming();
@@ -316,8 +319,11 @@ export default function CallProvider({ children }: { children: React.ReactNode }
           setState({ status: 'incoming', phone: c.from, name: c.from, callId: c.callId, durationSec: 0 });
         }
       } catch { /* transient */ }
-    }, 3000);
-    return () => clearInterval(iv);
+    };
+    const iv = setInterval(poll, 15000);
+    const onVisible = () => { if (document.visibilityState === 'visible') poll(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
 
   // Ringtone for incoming calls (WebAudio, no asset needed)

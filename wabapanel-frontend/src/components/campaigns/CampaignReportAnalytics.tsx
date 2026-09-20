@@ -17,7 +17,7 @@ function RateBar({ label, value, color }: { label: string; value: number; color:
 }
 
 // Dashboard-style analytics block for campaign delivery reports.
-export default function CampaignReportAnalytics({ counts, recipients }: { counts: Counts; recipients: Recipient[] }) {
+export default function CampaignReportAnalytics({ counts, recipients, timeline: serverTimeline }: { counts: Counts; recipients: Recipient[]; timeline?: { at: string; count: number }[] }) {
   const total = counts.total || 0;
   if (!total) return null;
 
@@ -40,14 +40,24 @@ export default function CampaignReportAnalytics({ counts, recipients }: { counts
   const readRate = pct(read);
   const failRate = pct(failed);
 
+  // Hourly send timeline: aggregated by the server when available (full campaign),
+  // otherwise derived from the rows we have.
+  const hourKey = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
   const hourly: Record<string, number> = {};
-  recipients.forEach(r => {
-    if (!r.at) return;
-    const d = new Date(r.at);
-    if (isNaN(d.getTime())) return;
-    const key = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
-    hourly[key] = (hourly[key] || 0) + 1;
-  });
+  if (serverTimeline && serverTimeline.length) {
+    serverTimeline.forEach(t => {
+      const d = new Date(t.at);
+      if (isNaN(d.getTime())) return;
+      hourly[hourKey(d)] = (hourly[hourKey(d)] || 0) + (t.count || 0);
+    });
+  } else {
+    recipients.forEach(r => {
+      if (!r.at) return;
+      const d = new Date(r.at);
+      if (isNaN(d.getTime())) return;
+      hourly[hourKey(d)] = (hourly[hourKey(d)] || 0) + 1;
+    });
+  }
   const timeline = Object.entries(hourly).sort(([a], [b]) => a.localeCompare(b)).map(([time, count]) => ({ time, count }));
 
   return (

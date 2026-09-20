@@ -95,7 +95,7 @@ export default function AdminSupportPage() {
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${statusColor[t.status]}`}>{t.status.replace("_", " ")}</span>
               </div>
               <p className="text-sm font-medium text-gray-900 truncate mt-1">{t.subject}</p>
-              <p className="text-xs text-gray-500 truncate">{t.user?.companyName || t.user?.name || t.user?.email} · <span className={`px-1.5 rounded ${prioColor[t.priority]}`}>{t.priority}</span></p>
+              <p className="text-xs text-gray-500 truncate">{t.user?.companyName || t.user?.name || t.user?.email || "Deleted user"} ·<span className={`px-1.5 rounded ${prioColor[t.priority]}`}>{t.priority}</span></p>
             </button>
           ))}
         </div>

@@ -131,7 +131,7 @@ export default function SubscriptionsPage() {
       {loading ? <div className="text-center py-10 text-gray-400">Loading...</div> : subs.length === 0 ? (
         <div className="text-center py-10 text-gray-400">No subscriptions found</div>
       ) : (
-        <div className="bg-white rounded-xl border overflow-hidden">
+        <div className="bg-white rounded-xl border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-gray-500 text-xs uppercase">
               <tr><th className="px-4 py-3 text-left">Vendor</th><th className="px-4 py-3 text-left">Plan</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Start</th><th className="px-4 py-3 text-left">Expiry</th><th className="px-4 py-3 text-left">Type</th><th className="px-4 py-3"></th></tr>

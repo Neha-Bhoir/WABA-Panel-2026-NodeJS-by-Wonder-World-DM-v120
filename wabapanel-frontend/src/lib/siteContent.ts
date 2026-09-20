@@ -22,7 +22,7 @@ export function useSiteContent(initial?: any) {
       fetch(`${API}/public/site-content?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()),
       fetch(`${API}/public/site-settings`, { cache: 'no-store' }).then(r => r.json()),
     ]).then(([c, s]) => {
-      const bizName = (s && s.data && s.data.business && s.data.business.name) || 'KKHS Media';
+      const bizName = (s && s.data && s.data.business && s.data.business.name) || '';
       const merged = c.success && c.data ? deepMergeContent(DEFAULT_CONTENT, c.data) : DEFAULT_CONTENT;
       setContent(replacePlaceholders(merged, bizName));
     }).catch(() => {});

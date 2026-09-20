@@ -400,6 +400,11 @@ export default function SubscriptionsPage() {
                       + {taxInfo.type === 'fixed' ? `${taxInfo.rate}` : `${taxInfo.rate}%`} {taxInfo.name || 'tax'} at checkout
                     </p>
                   )}
+                  {plan.price > 0 && taxInfo?.mode === 'inclusive' && Number(taxInfo.rate) > 0 && (
+                    <p className="text-xs text-gray-500 mt-1">
+                      incl. {taxInfo.type === 'fixed' ? `${taxInfo.rate}` : `${taxInfo.rate}%`} {taxInfo.name || 'tax'}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="space-y-3 mb-6">

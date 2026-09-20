@@ -3,12 +3,12 @@ import { useSearchParams } from 'next/navigation';
 import { useCurrency, sym } from '@/lib/currency';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Search, Send, Paperclip, Smile, Reply,
+  Search, Send, Paperclip, Smile, Reply, User,
   Sticker as StickerIcon,
   CheckCheck, Check, Clock, AlertCircle, Image as ImageIcon, FileText,
   MessageSquare, X, UserPlus, Video, Mic, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing,
   Zap, LayoutTemplate, ClipboardList, Bot, Check as CheckIcon, PiggyBank, Plus,
-  Download, Loader2, StickyNote, Trash2, Bell, Pencil, IndianRupee, Tag as TagIcon, Share2, Calendar, ShoppingBag, CheckSquare, Mail, GitBranch, MapPin, Pin,
+  Download, Loader2, StickyNote, Trash2, Bell, Pencil, IndianRupee, Tag as TagIcon, Share2, Calendar, ShoppingBag, CheckSquare, Mail, GitBranch, MapPin, Pin, Megaphone,
 } from 'lucide-react';
 import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
 import useBranding from '@/lib/useBranding';
@@ -22,6 +22,8 @@ import type { Conversation, Message, Contact } from '@/types';
 import Badge from '@/components/ui/Badge';
 import ImageUploadInput from '@/components/ui/ImageUploadInput';
 import toast from 'react-hot-toast';
+import useKkhsTheme from '@/lib/useKkhsTheme';
+import KkhsInboxContext from '@/components/kkhs/KkhsInboxContext';
 
 // Chat media keeps a WhatsApp-like size instead of filling the whole bubble on desktop.
 const MEDIA_BOX = 'w-[min(320px,100%)] h-[240px] sm:h-[280px] object-contain bg-black/5';
@@ -435,7 +437,7 @@ function ChatPageInner() {
   const loadDueRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    loadDueRef.current = () => api.get('/contact-notes', { params: { due: 1 } }).then(r => {
+    loadDueRef.current = () => api.get('/contact-notes', { params: { due: 1, fields: 'light' } }).then(r => {
       const map: Record<string, string> = {};
       (r.data.data || []).forEach((n: { contact?: { _id?: string } | string; remindAt?: string }) => {
         const cid = typeof n.contact === 'string' ? n.contact : n.contact?._id;
@@ -830,14 +832,24 @@ function ChatPageInner() {
     setConvsLoadingMore(false);
   };
 
-  // Fetch quick replies
+  // Fetch quick replies — PERF-12: composer lists are not needed to show the inbox, so they load
+  // once the browser is idle (after the conversation list) instead of in the first request burst.
   useEffect(() => {
+    const loadComposerLists = () => {
     api.get('/quick-replies-client').then(r => setQuickReplies(r.data.data || [])).catch(() => {});
     api.get('/preset-messages').then(r => setPresets(r.data.data || [])).catch(() => {});
     api.get('/response-resources').then(r => setRespResources((r.data.data || []).filter((x: {isActive: boolean}) => x.isActive !== false))).catch(() => {});
     api.get('/templates', { params: { limit: 500 } }).then(r => setTemplates((r.data.data || []).filter((t: {status: string}) => t.status === 'approved' || t.status === 'APPROVED'))).catch(() => {});
     api.get('/forms').then(r => setForms(r.data.data || [])).catch(() => {});
     catalogApi.getProducts().then((r: { data: { data?: Array<{_id: string; name: string; price: number; image?: string; description?: string}> } }) => setCatalogProducts(r.data.data || [])).catch(() => {});
+    };
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(loadComposerLists, { timeout: 2000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = setTimeout(loadComposerLists, 800);
+    return () => clearTimeout(t);
   }, []);
 
   const downloadBlob = (blob: Blob, filename: string) => {
@@ -849,6 +861,13 @@ function ChatPageInner() {
 
   const [exportMenu, setExportMenu] = useState<'chat' | 'all' | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  const kkhs = useKkhsTheme();
+  const [ctxOpen, setCtxOpen] = useState(true);
+  const [kkhsFilters, setKkhsFilters] = useState(false);
+  const KKHS_CH: Array<[string, string, string]> = [
+    ['whatsapp', 'WhatsApp', '#25D366'], ['whatsapp_qr', 'WhatsApp QR', '#128C7E'], ['instagram', 'Instagram', '#E1306C'], ['facebook', 'Facebook', '#0866FF'],
+    ['telegram', 'Telegram Bot', '#0088CC'], ['telegram_personal', 'Telegram Personal', '#229ED9'], ['widget', 'Website', '#6366F1'], ['email', 'Email', '#EA4335'],
+  ];
   const [payOpen, setPayOpen] = useState(false);
   const [payLinks, setPayLinks] = useState<{ _id: string; amount: number; description?: string; method: string; status: string; createdAt: string }[]>([]);
   const [payAmount, setPayAmount] = useState('');
@@ -1138,9 +1157,21 @@ function ChatPageInner() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // MSG-16: the socket is created by authStore (connectSocket) outside this page. It can appear
+  // after this page mounts, or be replaced by a later connectSocket() (e.g. loadUser running again
+  // while the old socket is down). Track the current instance so the listeners below are
+  // (re)attached to the live socket instead of staying on a dead one.
+  const [liveSocket, setLiveSocket] = useState<ReturnType<typeof getSocket>>(() => getSocket());
+  useEffect(() => {
+    const check = () => { const s = getSocket(); setLiveSocket((prev) => (prev === s ? prev : s)); };
+    check();
+    const t = setInterval(check, 1000);
+    return () => clearInterval(t);
+  }, []);
+
   // Socket listeners
   useEffect(() => {
-    const socket = getSocket();
+    const socket = liveSocket;
     if (!socket) return;
 
     const onNewMessage = (data: { message: Message; conversationId: string } | Message) => {
@@ -1259,7 +1290,7 @@ function ChatPageInner() {
       socket.off('agent_typing', onAgentTyping);
       socket.off('agent_stopped_typing', onAgentStoppedTyping);
     };
-  }, [selectedConv]);
+  }, [selectedConv, liveSocket]);
 
   const handleSend = async () => {
     if (sendLockRef.current || !messageText.trim() || !selectedConv) return;
@@ -1275,7 +1306,10 @@ function ChatPageInner() {
       });
       setConversations(prev => prev.map(c => c._id === selectedConv._id ? { ...c, lastMessage: { ...(c.lastMessage || {}), text: res.data.data.text || '', type: res.data.data.type || 'text', direction: 'outbound', timestamp: new Date().toISOString() } as unknown as Message, updatedAt: new Date().toISOString() } : c));
       setMessageText('');
-    } catch { /* empty */ }
+      if (res.data.data?.status === 'failed') toast.error(res.data.data.errorMessage || 'Message could not be sent');
+    } catch (err: unknown) {
+      toast.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Failed to send message');
+    }
     setSending(false);
     sendLockRef.current = false;
   };
@@ -1970,6 +2004,16 @@ function ChatPageInner() {
   // for Telegram / Instagram / Facebook / Email chats.
   const selectedChannel = (selectedConv as unknown as { channel?: string } | null)?.channel || 'whatsapp';
   const isWaChat = selectedChannel === 'whatsapp';
+  // Official WhatsApp only: free-form replies are allowed for 24h after the last inbound message.
+  const [windowTick, setWindowTick] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setWindowTick(Date.now()), 60000); return () => clearInterval(t); }, []);
+  const waWindowClosed = (() => {
+    if (!isWaChat || !selectedConv || messages.length === 0) return false;
+    let lastInbound = 0;
+    for (const m of messages) { if (m.direction === 'inbound') { const t = new Date(m.createdAt).getTime(); if (t > lastInbound) lastInbound = t; } }
+    if (!lastInbound) return false;
+    return lastInbound + 24 * 60 * 60 * 1000 <= windowTick;
+  })();
   // Channels where free-form sends work (Pay / Preset / Invoice / Chat AI)
   const isMsgChat = ['whatsapp', 'whatsapp_qr', 'telegram', 'telegram_personal', 'facebook', 'instagram'].includes(selectedChannel);
   // Website chats run the same AI auto-reply, so they get the per-chat AI switch too.
@@ -1978,7 +2022,7 @@ function ChatPageInner() {
   const getConversationPreview = (conv: Conversation) => {
     const text = prettyMetaText(conv.lastMessage?.text || '');
     if (text.startsWith('Campaign:')) return text;
-    if (conv.lastMessage?.type === 'template') return `Template: ${text}`;
+    if (conv.lastMessage?.type === 'template') return text.startsWith('Template:') ? text : `Template: ${text}`;
     if (conv.lastMessage?.type === 'image') return 'Image';
     if (conv.lastMessage?.type === 'video') return 'Video';
     if (conv.lastMessage?.type === 'document') return 'Document';
@@ -1988,9 +2032,93 @@ function ChatPageInner() {
   };
 
   return (
-    <div className="flex h-[calc(100svh-4rem)] md:h-[calc(100vh-7rem)] -m-4 md:m-0 bg-white rounded-none md:rounded-xl border-0 md:border border-gray-200 overflow-hidden">
+    <div className="flex h-[calc(100svh-4rem)] md:h-[calc(100vh-7rem)] -m-4 md:m-0 bg-white rounded-none md:rounded-xl border-0 md:border border-gray-200 overflow-hidden" data-kkhs-inbox={kkhs ? (selectedConv && ctxOpen ? 'ctx' : 'on') : undefined}>
       {/* Conversation List */}
-      <div className={`w-full md:w-80 lg:w-96 border-r border-gray-200 flex flex-col ${selectedConv ? 'hidden md:flex' : 'flex'}`}>
+      <div className={`w-full md:w-80 lg:w-96 border-r border-gray-200 flex flex-col ${selectedConv ? 'hidden md:flex' : 'flex'}`} data-kkhs-list>
+        {kkhs ? (
+        <div className="kl-h" data-kkhs-lh>
+          <div className="kl-srch">
+            <Search />
+            <input type="text" placeholder="Search name, number or message" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+            <button type="button" className="kl-ic" title="Export all chats" onClick={() => setExportMenu(exportMenu === 'all' ? null : 'all')}><Download /></button>
+            {channelFilter !== 'facebook' && channelFilter !== 'instagram' && channelFilter !== 'widget' && (
+              <button type="button" className="kl-ic kl-new" title={channelFilter === 'email' ? 'Compose a new email' : 'New message'}
+                onClick={() => { if (channelFilter === 'email') { openEmailCompose('new'); } else if (channelFilter === 'whatsapp_qr') { setQrNewMsg(true); } else if (channelFilter === 'telegram' || channelFilter === 'telegram_personal') { setTgNewMsg(true); } else { setShowNewMsg(true); } }}><Plus /></button>
+            )}
+            {exportMenu === 'all' && (
+              <div className="absolute right-2 top-9 z-20 bg-white border rounded-lg shadow-lg py-1 w-28">
+                {['csv', 'pdf', 'html'].map(fm => (
+                  <button key={fm} onClick={() => handleExportAll(fm)} className="w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50 uppercase">{fm}</button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="kl-chtabs">
+            {KKHS_CH.map(([k, l, c]) => (
+              <Link key={k} href={`/client/chat?channel=${k}`} className="kl-chtab" aria-selected={channelFilter === k}>
+                <i style={{ background: c }} />{l}{channelFilter === k && <span className="kl-n">{Math.max(convTotal, conversations.length)}</span>}
+              </Link>
+            ))}
+          </div>
+          <div className="kl-ftabs">
+            {([['all', 'All'], ['active', 'Active'], ['resolved', 'Resolved'], ['unread', 'Unread'], ['unassigned', 'Unassigned']] as const).map(([f, l]) => (
+              <button key={f} type="button" className="kl-ftab" aria-selected={filter === f && labelFilter !== '__reminder'} onClick={() => { setFilter(f); if (labelFilter === '__reminder') setLabelFilter('all'); }}>{l}</button>
+            ))}
+            <button type="button" className="kl-ftab" aria-selected={labelFilter === '__reminder'} onClick={() => setLabelFilter(labelFilter === '__reminder' ? 'all' : '__reminder')}><Bell />Reminders</button>
+            <button type="button" className="kl-ftab" aria-selected={bulkMode} onClick={() => { setBulkMode(!bulkMode); setBulkSelected(new Set()); }}><CheckSquare />Bulk</button>
+            <button type="button" className="kl-ftab" aria-selected={kkhsFilters || labelFilter !== 'all' || stageFilter !== 'all' || sourceFilter !== 'all' || leadFilter !== 'all'} onClick={() => setKkhsFilters(!kkhsFilters)}><TagIcon />Filters</button>
+          </div>
+          {kkhsFilters && (
+            <div className="kl-more">
+              <select value={labelFilter} onChange={e => setLabelFilter(e.target.value)}>
+                <option value="all">All labels</option>
+                <option value="__reminder">Reminder set</option>
+                {allTags.map(t => <option key={t._id} value={t._id}>{t.name}</option>)}
+              </select>
+              <select value={stageFilter} onChange={e => setStageFilter(e.target.value)}>
+                <option value="all">All stages</option>
+                <option value="__none__">No stage</option>
+                {allStages.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}
+              </select>
+              <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)}>
+                <option value="all">All sources</option>
+                {SOURCE_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              <select value={leadFilter} onChange={e => setLeadFilter(e.target.value)}>
+                <option value="all">All leads</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option>
+              </select>
+              <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest' | 'unread')}>
+                <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="unread">Unread first</option>
+              </select>
+            </div>
+          )}
+          {notConnected && (
+            <div className="kl-warn">
+              <span><b>{CHANNEL_META[channelFilter]?.label || 'This channel'}</b> is not connected yet.</span>
+              <Link href={CHANNEL_META[channelFilter]?.href || '/client/channels'}>Connect</Link>
+            </div>
+          )}
+          {bulkMode && bulkSelected.size > 0 && (
+            <div className="kl-bulk">
+              <span>{bulkSelected.size} selected</span>
+              <button type="button" onClick={() => handleBulkAction('close')}>Close all</button>
+              <button type="button" className="kl-danger" onClick={() => handleBulkAction('delete')}>Delete</button>
+              <button type="button" className="kl-clear" onClick={() => setBulkSelected(new Set())}>Clear</button>
+            </div>
+          )}
+          {msgResults.length > 0 && (
+            <div className="kl-msgres">
+              <p>Messages ({msgResults.length})</p>
+              {msgResults.map(m => (
+                <button key={m._id} type="button" onClick={() => { const conv = conversations.find(c => c._id === m.conversation); if (conv) { setSearchQuery(''); setMsgResults([]); loadMessages(conv); } }}>
+                  <b>{m.contact?.name || m.contact?.phone || 'Unknown'} <span>· {new Date(m.createdAt).toLocaleDateString('en-IN')}</span></b>
+                  <small>{m.direction === 'outbound' ? 'You: ' : ''}{m.text}</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        ) : (
         <div className="p-4 border-b border-gray-200 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-gray-900">{channelFilter === 'whatsapp' ? 'WhatsApp' : channelFilter === 'whatsapp_qr' ? 'WhatsApp QR' : channelFilter === 'instagram' ? 'Instagram' : channelFilter === 'facebook' ? 'Facebook' : channelFilter === 'telegram' ? 'Telegram Bot' : channelFilter === 'telegram_personal' ? 'Personal Telegram' : channelFilter === 'email' ? 'Email' : channelFilter === 'widget' ? 'Website Chat' : 'Conversations'}</h2>
@@ -2119,6 +2247,7 @@ function ChatPageInner() {
             ))}
           </div>
         </div>
+        )}
 
         <div
           className="flex-1 overflow-y-auto"
@@ -2138,7 +2267,7 @@ function ChatPageInner() {
             </div>
           ) : (
             filteredConversations.map((conv) => (
-              <div key={conv._id} className="relative group">
+              <div key={conv._id} className="relative group" data-kkhs-conv aria-selected={selectedConv?._id === conv._id}>
               <button
                 onClick={() => { if (bulkMode) { setBulkSelected(prev => { const n = new Set(prev); if (n.has(conv._id)) n.delete(conv._id); else n.add(conv._id); return n; }); } else { loadMessages(conv); } }}
                 className={`w-full text-left p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors ${selectedConv?._id === conv._id ? 'bg-emerald-50' : ''} ${bulkSelected.has(conv._id) ? 'bg-blue-50' : ''}`}
@@ -2152,7 +2281,7 @@ function ChatPageInner() {
                   <ContactAvatar conv={conv} size={40} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                      <p className={`text-sm font-medium truncate ${hasReminder(conv) ? 'text-red-600' : 'text-gray-900'}`}>{hasReminder(conv) && <Bell className="w-3 h-3 inline mr-1 text-red-500" />}{getContactName(conv)}{(conv as { pinnedAt?: string }).pinnedAt && <Pin className="w-3 h-3 inline ml-1 text-emerald-600 align-middle" fill="currentColor" />}{leadBadge(conv)}{sourceChip(conv)}{(conv.status === 'closed' || (conv as { isResolved?: boolean }).isResolved) && <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white align-middle font-medium">Resolved</span>}{hasReminder(conv) && <span className="ml-1 text-[10px] text-red-500 font-normal">{new Date(reminderContacts[getContactId(conv)]).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}{(conv as { channel?: string }).channel === 'facebook' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-blue-100 text-blue-700 align-middle">FB</span> : null}{(conv as { channel?: string }).channel === 'instagram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-pink-100 text-pink-700 align-middle">IG</span> : null}{(conv as { channel?: string }).channel === 'whatsapp_qr' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-green-100 text-green-700 align-middle">QR</span> : null}{(conv as { channel?: string }).channel === 'telegram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG</span> : null}{(conv as { channel?: string }).channel === 'telegram_personal' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG-P</span> : null}{(conv as { channel?: string }).channel === 'email' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-orange-100 text-orange-700 align-middle">Email</span> : null}</p>
+                      <p className={`text-sm font-medium truncate ${hasReminder(conv) ? 'text-red-600' : 'text-gray-900'}`}>{hasReminder(conv) && <Bell className="w-3 h-3 inline mr-1 text-red-500" />}{getContactName(conv)}{(conv as { pinnedAt?: string }).pinnedAt && <Pin className="w-3 h-3 inline ml-1 text-emerald-600 align-middle" fill="currentColor" />}{leadBadge(conv)}{sourceChip(conv)}{conv.status === 'closed' && <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white align-middle font-medium">Resolved</span>}{hasReminder(conv) && <span className="ml-1 text-[10px] text-red-500 font-normal">{new Date(reminderContacts[getContactId(conv)]).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}{(conv as { channel?: string }).channel === 'facebook' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-blue-100 text-blue-700 align-middle">FB</span> : null}{(conv as { channel?: string }).channel === 'instagram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-pink-100 text-pink-700 align-middle">IG</span> : null}{(conv as { channel?: string }).channel === 'whatsapp_qr' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-green-100 text-green-700 align-middle">QR</span> : null}{(conv as { channel?: string }).channel === 'telegram' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG</span> : null}{(conv as { channel?: string }).channel === 'telegram_personal' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-sky-100 text-sky-700 align-middle">TG-P</span> : null}{(conv as { channel?: string }).channel === 'email' ? <span className="ml-1 text-[10px] px-1 py-0.5 rounded bg-orange-100 text-orange-700 align-middle">Email</span> : null}</p>
                       <span className="text-xs text-gray-400 shrink-0 ml-1">{fmtListTime(conv.updatedAt)}</span>
                     </div>
                     <div className="flex items-center justify-between mt-0.5">
@@ -2202,7 +2331,7 @@ function ChatPageInner() {
 
       {/* Chat Area */}
       {selectedConv ? (
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0" data-kkhs-thread>
           {/* Chat header */}
           <div className="border-b border-gray-200 bg-white">
             {/* Row 1: Contact info + quick utility icons */}
@@ -2219,7 +2348,7 @@ function ChatPageInner() {
                       {selectedConv.status}
                     </Badge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 min-w-0" data-kkhs-chsub>
                     <p className="text-xs text-gray-500 truncate max-w-full">{getContactSubtitle(selectedConv)}</p>
                     <WindowTimer messages={messages} channel={(selectedConv as unknown as { channel?: string })?.channel || 'whatsapp'} />
                     {presence && (selectedConv as unknown as { channel?: string })?.channel === 'whatsapp_qr' && (
@@ -2325,6 +2454,12 @@ function ChatPageInner() {
                   <StickyNote className="w-4 h-4" />
                   <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Notes</span>
                 </button>
+                {kkhs && (
+                  <button onClick={() => setCtxOpen(v => !v)} className={`kx-toggle flex flex-col items-center justify-center px-2 py-1 rounded-lg transition-all ${ctxOpen ? 'bg-emerald-50 text-emerald-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`} title={ctxOpen ? 'Hide customer panel' : 'Show customer panel'}>
+                    <User className="w-4 h-4" />
+                    <span className="hidden sm:block text-[9px] mt-0.5 font-medium">Info</span>
+                  </button>
+                )}
                 <button
                   onClick={() => { setInChatSearch(!inChatSearch); setInChatQuery(''); setMatchIdx(0); }}
                   className={`flex flex-col items-center justify-center px-2 py-1 rounded-lg transition-all ${inChatSearch ? 'bg-emerald-50 text-emerald-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
@@ -2619,9 +2754,36 @@ function ChatPageInner() {
                   || (selectedConv as unknown as { channel?: string } | null)?.channel === 'email';
                 return (
                 <div key={msg._id} id={`msg-${msg._id}`} className={`group flex min-w-0 ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'} ${matchIds.includes(msg._id) ? (matchIds[matchIdx] === msg._id ? 'rounded-lg ring-2 ring-amber-400' : 'rounded-lg ring-1 ring-amber-200') : ''}`}>
-                  <div className={`${isEmailMsg ? 'max-w-[98%] w-full' : 'max-w-[85%] sm:max-w-[70%]'} min-w-0 wrap-break-word wrap-anywhere rounded-xl px-4 py-2 shadow-sm ${
+                  <div data-kkhs-msg={msg.direction === 'outbound' ? 'out' : 'in'} className={`${isEmailMsg ? 'max-w-[98%] w-full' : 'max-w-[85%] sm:max-w-[70%]'} min-w-0 wrap-break-word wrap-anywhere rounded-xl px-4 py-2 shadow-sm ${
                     msg.direction === 'outbound' ? 'bg-[#d9fdd3] text-gray-900 rounded-br-sm' : 'bg-white text-gray-900 rounded-bl-sm'
                   }`}>
+                    {(() => {
+                      const ad = (msg as { metadata?: { referral?: { headline?: string; body?: string; sourceType?: string; sourceUrl?: string; sourceId?: string; thumbnailUrl?: string; mediaType?: string } } }).metadata?.referral;
+                      if (!ad || !(ad.headline || ad.body || ad.sourceUrl)) return null;
+                      const label = ad.sourceType === 'post' ? 'Facebook post' : 'Click to WhatsApp ad';
+                      const inner = (
+                        <div className="flex gap-2 items-start">
+                          {ad.thumbnailUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={ad.thumbnailUrl} alt="" className="w-14 h-14 rounded-md object-cover shrink-0 bg-gray-200" />
+                          )}
+                          <div className="min-w-0">
+                            {ad.headline && <div className="text-[13px] font-semibold text-gray-900 truncate">{ad.headline}</div>}
+                            {ad.body && <div className="text-xs text-gray-600 line-clamp-2 whitespace-pre-line">{ad.body}</div>}
+                            <div className="mt-0.5 text-[11px] text-emerald-700 flex items-center gap-1">
+                              <Megaphone className="w-3 h-3" /> {label}{ad.sourceId ? ` · ID ${ad.sourceId}` : ''}{ad.mediaType === 'video' ? ' · video' : ''}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                      return (
+                        <div className="mb-1.5 border-l-4 border-blue-500 bg-blue-50/70 rounded px-2 py-1.5" title={ad.sourceUrl || undefined}>
+                          {ad.sourceUrl ? (
+                            <a href={ad.sourceUrl} target="_blank" rel="noopener noreferrer" className="block hover:opacity-90">{inner}</a>
+                          ) : inner}
+                        </div>
+                      );
+                    })()}
                     {msg.context?.messageId && (
                       <div className="mb-1 border-l-4 border-emerald-500 bg-black/5 rounded px-2 py-1 text-xs text-gray-600">
                         <span className="font-medium text-emerald-700">{msg.context.from === 'outbound' ? 'You' : 'Customer'}</span>
@@ -2687,7 +2849,7 @@ function ChatPageInner() {
           </div>
 
           {/* Message input */}
-          <div className="p-3 border-t border-gray-200 bg-white">
+          <div className="p-3 border-t border-gray-200 bg-white" data-kkhs-composer>
             {replyTo && (
               <div className="mb-2 flex items-center gap-2 border-l-4 border-emerald-500 bg-gray-50 rounded px-3 py-2">
                 <div className="min-w-0 flex-1">
@@ -2750,8 +2912,17 @@ function ChatPageInner() {
                   <Share2 className="w-4 h-4" /> Forward
                 </button>
               </div>
+            ) : waWindowClosed ? (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded-xl" data-kkhs-window-closed>
+                <span className="text-sm text-red-700 flex items-center gap-1.5">
+                  <Clock className="w-4 h-4" /> 24-hour window closed — only approved templates can be sent
+                </span>
+                <button onClick={() => setShowTemplateModal(true)} className="px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 whitespace-nowrap">
+                  Send Template
+                </button>
+              </div>
             ) : (
-            <div className="flex items-end gap-1 sm:gap-2">
+            <div className="flex items-end gap-1 sm:gap-2" data-kkhs-comp-row>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2797,10 +2968,12 @@ function ChatPageInner() {
                       <div className="w-8 h-8 rounded-full bg-yellow-100 flex items-center justify-center"><Smile className="w-4 h-4 text-yellow-600" /></div>
                       Sticker
                     </button>
+                    {isWaChat && (
                     <button onClick={() => { setScheduleMode(true); setShowAttachMenu(false); }} className="sm:hidden w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 text-sm text-gray-700">
                       <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center"><Calendar className="w-4 h-4 text-blue-600" /></div>
                       Schedule message
                     </button>
+                    )}
                     <div className="border-t border-gray-100 my-1" />
                     <button onClick={() => { setShowQuickReplies(true); setShowAttachMenu(false); }} className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 text-sm text-gray-700">
                       <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center"><Zap className="w-4 h-4 text-emerald-600" /></div>
@@ -2898,9 +3071,11 @@ function ChatPageInner() {
                   <button onClick={() => setScheduleMode(false)} className="p-2 text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
                 </div>
               )}
+              {isWaChat && (
               <button onClick={() => setScheduleMode(!scheduleMode)} className={`hidden sm:block p-2 rounded-lg hover:bg-gray-50 ${scheduleMode ? 'text-blue-600' : 'text-gray-400 hover:text-gray-600'}`} title="Schedule message">
                 <Calendar className="w-5 h-5" />
               </button>
+              )}
               {recording ? (
                 <div className="flex items-center gap-2 px-2">
                   <span className="flex items-center gap-1.5 text-sm text-red-600 font-medium">
@@ -2938,6 +3113,41 @@ function ChatPageInner() {
             <p className="text-sm text-gray-400 mt-1">Choose a conversation from the sidebar to begin chatting or send a new message</p>
           </div>
         </div>
+      )}
+
+      {kkhs && selectedConv && ctxOpen && (
+        <KkhsInboxContext
+          contactId={getContactId(selectedConv)}
+          name={getContactName(selectedConv)}
+          subtitle={getContactSubtitle(selectedConv)}
+          channel={(selectedConv as unknown as { channel?: string })?.channel || 'whatsapp'}
+          avatar={<ContactAvatar conv={selectedConv} gradient size={52} />}
+          tags={getContactTags(selectedConv)}
+          stages={getContactStages(selectedConv)}
+          agentName={typeof selectedConv.assignedAgent === 'object' && selectedConv.assignedAgent ? selectedConv.assignedAgent.name : ''}
+          onAssign={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setAssignMenuPos({ top: rect.bottom + 4, left: Math.min(rect.left, window.innerWidth - 240) });
+            setShowAssignMenu(v => !v);
+          }}
+          onLabels={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setLabelMenuPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+            setLabelMenu(!labelMenu);
+          }}
+          onStage={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setStageMenuPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+            setStageMenu(!stageMenu);
+          }}
+          onNotes={handleOpenNotes}
+          onAppointment={openApptModal}
+          onQuotation={() => setShowInvoice(true)}
+          onPayLink={handleOpenPay}
+          onAiCall={handleAiCall}
+          aiCalling={aiCalling}
+          onClose={() => setCtxOpen(false)}
+        />
       )}
 
       {/* In-panel PDF viewer */}

@@ -212,7 +212,7 @@ export default function BillingPage() {
       {loading ? <div className="text-center py-10 text-gray-400">Loading...</div> : invoices.length === 0 ? (
         <div className="text-center py-10 text-gray-400">No manual invoices yet — use &quot;Create Invoice&quot; to bill a vendor</div>
       ) : (
-        <div className="bg-white rounded-xl border overflow-hidden">
+        <div className="bg-white rounded-xl border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-gray-500 text-xs uppercase">
               <tr><th className="px-4 py-3 text-left">Invoice</th><th className="px-4 py-3 text-left">Vendor</th><th className="px-4 py-3 text-left">Amount</th><th className="px-4 py-3 text-left">GST</th><th className="px-4 py-3 text-left">Total</th><th className="px-4 py-3 text-left">Status</th><th className="px-4 py-3 text-left">Date</th><th className="px-4 py-3"></th></tr>

@@ -21,11 +21,12 @@ interface SystemSettings {
   wallet: { enabled: boolean; minTopUp: string; maxTopUp: string; };
   invoice: { companyName: string; address: string; gstin: string; phone: string; email: string; footerNote: string; };
   planEnforcement: { expiredMode: string; };
+  security: { webhookSignature: string; };
 }
 
 const defaultSettings: SystemSettings = {
-  general: { appName: 'WabaPanel by KKHS Media', appEmail: '', appDescription: '', appUrl: '', theme: 'emerald', sessionTimeout: '24', contactCaptcha: false },
-  branding: { logo: '', logoDark: '', favicon: '', loginBg: '', tagline: 'by KKHS Media' },
+  general: { appName: 'Your Site', appEmail: '', appDescription: '', appUrl: '', theme: 'emerald', sessionTimeout: '24', contactCaptcha: false },
+  branding: { logo: '', logoDark: '', favicon: '', loginBg: '', tagline: '' },
   whatsapp: { enableEmbeddedSignup: false, enableManualSignup: true, apiVersion: 'v21.0', webhookVerifyToken: '', appId: '', appSecret: '', configId: '', businessId: '' },
   facebook: { appId: '', appSecret: '', webhookUrl: '' },
   email: { host: '', port: '587', user: '', password: '', from: '', fromName: '', encryption: 'tls', templates: {} },
@@ -35,6 +36,7 @@ const defaultSettings: SystemSettings = {
   wallet: { enabled: true, minTopUp: '100', maxTopUp: '100000' },
   invoice: { companyName: '', address: '', gstin: '', phone: '', email: '', footerNote: '' },
   planEnforcement: { expiredMode: 'free' },
+  security: { webhookSignature: 'log' },
 };
 
 const EMAIL_TEMPLATE_DEFS: { key: string; label: string; description: string; variables: string[] }[] = [
@@ -289,6 +291,24 @@ export default function AdminSettingsPage() {
             <span><b>Block until renewal</b> — the client can log in and reach billing/renewal only; every other module returns &quot;plan expired&quot;.</span>
           </label>
           <Button onClick={() => handleSave('planEnforcement')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
+        </div>
+      </Card>
+    )},
+    { key: 'security', label: 'Security', content: (
+      <Card>
+        <div className="space-y-4 max-w-2xl">
+          <p className="text-sm text-gray-600">Meta webhook signature check (WhatsApp, Facebook Leads). Uses the App Secret saved in the WhatsApp / Facebook tabs. Messages are never dropped unless you choose Strict.</p>
+          {[
+            ['log', 'Log only (default)', 'Verify X-Hub-Signature-256 and log failures in the server log; all webhooks are still processed.'],
+            ['strict', 'Strict', 'Reject webhooks with a missing or invalid signature (401). Only enable after every connected number uses the App Secret configured here — otherwise their inbound messages stop.'],
+            ['off', 'Off', 'Do not check signatures.'],
+          ].map(([val, title, desc]) => (
+            <label key={val} className="flex items-start gap-3 text-sm border border-gray-200 rounded-lg p-3 cursor-pointer">
+              <input type="radio" name="webhookSignature" checked={(settings.security.webhookSignature || 'log') === val} onChange={() => updateField('security', 'webhookSignature', val)} className="mt-1" />
+              <span><b>{title}</b> — {desc}</span>
+            </label>
+          ))}
+          <Button onClick={() => handleSave('security')} loading={saving} icon={<Save className="w-4 h-4" />}>Save</Button>
         </div>
       </Card>
     )},

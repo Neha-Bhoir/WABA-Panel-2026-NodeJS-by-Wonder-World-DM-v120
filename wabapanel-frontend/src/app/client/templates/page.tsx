@@ -13,6 +13,7 @@ import { templateApi, mediaApi } from "@/lib/api";
 import type { Template } from '@/types';
 import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
 import { usePlanAllowance } from '@/lib/usePlanAllowance';
+import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
 
 interface LibraryPreset {
@@ -103,6 +104,22 @@ export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const allowance = usePlanAllowance('templateBots');
+  const { currentWorkspace } = useAuthStore();
+  // Additional numbers connected from a different WABA keep their own templates.
+  const wabas = React.useMemo(() => {
+    const wa = currentWorkspace?.whatsapp;
+    if (!wa) return [] as { id: string; label: string }[];
+    const mainId = wa.wabaId || wa.businessAccountId || '';
+    const list = [{ id: '', label: `${wa.displayName || 'Default'} (${wa.phoneNumber || wa.phoneNumberId || ''})` }];
+    for (const n of (wa.extraNumbers || [])) {
+      if (!n.wabaId || n.wabaId === mainId) continue;
+      const seen = list.find((x) => x.id === n.wabaId);
+      if (seen) { seen.label += `, ${n.phoneNumber || n.phoneNumberId}`; continue; }
+      list.push({ id: n.wabaId, label: `${n.displayName || 'Number'} (${n.phoneNumber || n.phoneNumberId})` });
+    }
+    return list;
+  }, [currentWorkspace]);
+  const [wabaId, setWabaId] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [view, setView] = useState<'list' | 'create'>('list');
   const [showPreview, setShowPreview] = useState<Template | null>(null);
@@ -167,15 +184,15 @@ export default function TemplatesPage() {
   const fetchTemplates = async () => {
     setLoading(true);
     try {
-      const res = await templateApi.list({ status: filter === 'all' ? undefined : filter, search, page, limit: pageSize });
+      const res = await templateApi.list({ status: filter === 'all' ? undefined : filter, search, page, limit: pageSize, ...(wabas.length > 1 ? { wabaId } : {}) });
       setTemplates(res.data.data || []);
       setTotal(res.data.pagination?.total ?? (res.data.data || []).length);
     } catch { /* empty */ }
     setLoading(false);
   };
 
-  useEffect(() => { fetchTemplates(); }, [filter, search, page, pageSize]);
-  useEffect(() => { setPage(1); }, [filter, search, pageSize]);
+  useEffect(() => { fetchTemplates(); }, [filter, search, page, pageSize, wabaId]);
+  useEffect(() => { setPage(1); }, [filter, search, pageSize, wabaId]);
 
   const openLibrary = async () => {
     setShowLibrary(true);
@@ -248,7 +265,7 @@ export default function TemplatesPage() {
     try {
       if (form.category === 'AUTHENTICATION') {
         await templateApi.create({
-          name: form.name, category: form.category, language: form.language,
+          name: form.name, category: form.category, language: form.language, wabaId,
           components: [{ type: 'BODY', text: '{{1}} is your verification code.' }],
           authentication: {
             otpType: 'COPY_CODE',
@@ -293,7 +310,7 @@ export default function TemplatesPage() {
         if (form.cards.some(c => c.buttons.length === 0 || c.buttons.some(b => !b.text))) { toast.error('Every card needs at least 1 button with text'); setSubmitting(false); return; }
       }
       await templateApi.create({
-        name: form.name, category: form.category, language: form.language, components,
+        name: form.name, category: form.category, language: form.language, components, wabaId,
         carousel: form.isCarousel ? { cards: form.cards.map(c => ({
           mediaUrl: c.mediaUrl, mediaType: c.mediaType, body: c.body,
           buttons: c.buttons.map(b => ({ type: b.type === 'QUICK_REPLY' ? 'quick_reply' : b.type === 'PHONE_NUMBER' ? 'phone' : 'url', text: b.text, value: b.url || b.phoneNumber || '' })),
@@ -716,6 +733,12 @@ export default function TemplatesPage() {
             className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
         </div>
         <div className="flex gap-2">
+          {wabas.length > 1 && (
+            <select value={wabaId} onChange={(e) => setWabaId(e.target.value)} title="WhatsApp Business Account"
+              className="px-3 py-1.5 text-sm rounded-lg bg-white border border-gray-200 text-gray-700 max-w-[260px]">
+              {wabas.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+            </select>
+          )}
           {['all', 'approved', 'pending', 'rejected'].map((f) => (
             <button key={f} onClick={() => setFilter(f)}
               className={`px-3 py-1.5 text-sm rounded-lg ${filter === f ? 'bg-emerald-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'}`}>

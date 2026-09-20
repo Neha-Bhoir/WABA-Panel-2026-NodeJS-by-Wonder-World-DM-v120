@@ -36,7 +36,7 @@ export default function LanguagesPage() {
   const columns = [
     { key: 'name', title: 'Language', render: (l: Language) => <span className="font-medium">{l.name}</span> },
     { key: 'code', title: 'Code', render: (l: Language) => <code className="text-sm bg-gray-100 px-2 py-0.5 rounded">{l.code}</code> },
-    { key: 'native', title: 'Native', render: (l: Language) => l.nativeName },
+    { key: 'native', title: 'Native', render: (l: Language) => l.nativeName || <span className="text-gray-400">{l.name}</span> },
     { key: 'default', title: 'Default', render: (l: Language) => l.isDefault ? <Badge variant="success">Default</Badge> : null },
     { key: 'actions', title: '', render: (l: Language) => (
       <button onClick={() => { if (confirm('Delete?')) adminApi.deleteLanguage(l._id).then(fetch); }} className="p-1 hover:bg-red-50 rounded"><Trash2 className="w-4 h-4 text-red-400" /></button>

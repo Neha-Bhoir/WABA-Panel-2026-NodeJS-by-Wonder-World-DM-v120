@@ -9,7 +9,7 @@ import Table from '@/components/ui/Table';
 import Badge from '@/components/ui/Badge';
 import CampaignReportModal from '@/components/campaigns/CampaignReportModal';
 import WhatsAppPhonePreview from '@/components/WhatsAppPhonePreview';
-import { campaignApi, templateApi, segmentApi, tagApi, pipelineApi, mediaApi, dataFieldApi, crmApi } from '@/lib/api';
+import api, { campaignApi, templateApi, segmentApi, tagApi, mediaApi, dataFieldApi, crmApi } from '@/lib/api';
 import type { Campaign, Template, Segment, Tag } from '@/types';
 import { useAuthStore } from '@/stores/authStore';
 import toast from 'react-hot-toast';
@@ -40,6 +40,15 @@ export default function BroadcastsPage() {
     }
     return list.filter(n => n.id);
   }, [currentWorkspace]);
+  // Templates belong to a WABA; a sender from another WABA can only use that WABA's templates.
+  const senderWabaId = (pid: string) => {
+    const wa = currentWorkspace?.whatsapp;
+    if (!wa || !pid || pid === wa.phoneNumberId) return '';
+    const n = (wa.extraNumbers || []).find(x => x.phoneNumberId === pid);
+    const mainId = wa.wabaId || wa.businessAccountId || '';
+    return n?.wabaId && n.wabaId !== mainId ? n.wabaId : '';
+  };
+  const senderTemplates = templates.filter(t => (t.wabaId || '') === senderWabaId(form.senderNumberId));
   const [variables, setVariables] = useState<Record<string, string>>({});
   const [dataFields, setDataFields] = useState<{ name: string; label: string }[]>([]);
   const [abTest, setAbTest] = useState({ enabled: false, templateB: '', splitPercent: 50 });
@@ -49,6 +58,14 @@ export default function BroadcastsPage() {
   const [headerMediaMode, setHeaderMediaMode] = useState<'approved' | 'custom'>('approved');
   const [customHeaderUrl, setCustomHeaderUrl] = useState('');
   const [uploadingHeader, setUploadingHeader] = useState(false);
+  // A new broadcast always starts from an empty form (never the previous campaign's data).
+  const resetForm = () => {
+    setEditId(null);
+    setForm({ name: '', template: '', audienceType: 'all', channel: '', segments: [], tags: [], pipeline: '', stage: '', crmStages: [], scheduledAt: '', timezone: 'Asia/Kolkata', senderNumberId: '' });
+    setNumbersText('');
+    setVariables({});
+    setAbTest({ enabled: false, templateB: '', splitPercent: 50 });
+  };
   // Per-card carousel media override (card index -> new media URL) for this campaign only
   const [carouselMedia, setCarouselMedia] = useState<Record<number, string>>({});
   const [uploadingCard, setUploadingCard] = useState<number | null>(null);
@@ -126,7 +143,8 @@ export default function BroadcastsPage() {
         templateApi.list({ status: 'approved', limit: 500 }),
         segmentApi.list(),
         tagApi.list(),
-        pipelineApi.list(),
+        // Picker needs names + stages only; 'light' skips every deal (ignored by servers without PERF-11).
+        api.get('/pipelines', { params: { fields: 'light' } }),
         dataFieldApi.list(),
         crmApi.stages(),
       ]);
@@ -180,7 +198,7 @@ export default function BroadcastsPage() {
         if (createSchedAt && newId) await campaignApi.schedule(newId, { scheduledAt: new Date(createSchedAt).toISOString(), recurrence: createSchedRec });
       }
       toast.success(editId ? 'Broadcast updated' : 'Broadcast created');
-      setShowModal(false); setEditId(null);
+      setShowModal(false); resetForm();
       setCreateSchedAt(''); setCreateSchedRec('none'); fetchData();
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -296,7 +314,7 @@ export default function BroadcastsPage() {
         {(c.status === 'draft' || c.status === 'scheduled') && <button title="Schedule" onClick={() => { setSchedId(c._id); setSchedAt(''); setSchedRec('none'); }} className="p-1 hover:bg-amber-50 rounded"><CalendarClock className="w-4 h-4 text-amber-500" /></button>}
         {(c.status === 'draft' || c.status === 'paused' || c.status === 'scheduled') && <button onClick={() => handleEdit(c)} className="p-1 hover:bg-blue-50 rounded"><Edit className="w-4 h-4 text-blue-400" /></button>}
         {c.status === 'running' && <button onClick={() => handleAction(c._id, 'pause')} className="p-1 hover:bg-yellow-50 rounded"><Pause className="w-4 h-4 text-yellow-500" /></button>}
-        {['running', 'completed', 'paused'].includes(c.status) && <button title="Report" onClick={() => setReportCampaign({ id: c._id, name: c.name })} className="p-1 hover:bg-indigo-50 rounded"><BarChart3 className="w-4 h-4 text-indigo-500" /></button>}
+        {(['running', 'completed', 'paused'].includes(c.status) || ((c.stats?.sent || 0) + (c.stats?.failed || 0)) > 0) && <button title="Report" onClick={() => setReportCampaign({ id: c._id, name: c.name })} className="p-1 hover:bg-indigo-50 rounded"><BarChart3 className="w-4 h-4 text-indigo-500" /></button>}
         {(c as unknown as { abTest?: { enabled?: boolean } }).abTest?.enabled && (c.status === 'completed' || c.status === 'running') && (
           <button title="A/B test results" onClick={async () => {
             try { const r = await campaignApi.abResults(c._id); setAbResults({ id: c._id, data: r.data.data }); } catch { toast.error('Failed to load results'); }
@@ -314,20 +332,20 @@ export default function BroadcastsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Broadcast Campaigns</h1>
           <p className="text-gray-500 text-sm mt-1">Send bulk messages to your contacts</p>
         </div>
-        <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({}); setVariables({}); setShowModal(true); }}>New Broadcast</Button>
+        <Button icon={<Plus className="w-4 h-4" />} onClick={() => { resetForm(); setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({}); setVariables({}); setShowModal(true); }}>New Broadcast</Button>
       </div>
 
       <Table columns={columns} data={campaigns} loading={loading} emptyText="No broadcasts yet" onBulkDelete={async (ids) => { await Promise.all(ids.map((id) => campaignApi.delete(id).catch(() => null))); fetchData(); }} />
 
       <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditId(null); }} title={editId ? 'Edit Broadcast' : 'Create Broadcast'} size="lg">
-        <div className="space-y-4">
+        <div className="space-y-4" data-kkhs-wiz>
           <Input label="Campaign Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <Select label="Template" value={form.template} onChange={(e) => {
             setForm({ ...form, template: e.target.value });
             setVariables({});
             setHeaderMediaMode('approved'); setCustomHeaderUrl(''); setCarouselMedia({});
           }}
-            options={[{ value: '', label: 'Select template' }, ...templates.map(t => ({ value: t._id, label: `${t.name} — ${(t.category || '').toUpperCase() || 'UNKNOWN'} (${t.status})` }))]} />
+            options={[{ value: '', label: senderTemplates.length ? 'Select template' : 'No approved template for this number — create/sync it in Templates' }, ...senderTemplates.map(t => ({ value: t._id, label: `${t.name} — ${(t.category || '').toUpperCase() || 'UNKNOWN'} (${t.status})` }))]} />
           {(() => {
             const selTpl = templates.find(t => t._id === form.template);
             if (!selTpl) return null;
@@ -355,7 +373,7 @@ export default function BroadcastsPage() {
             const hdr = selTpl.header;
             const headerUrl = headerMediaMode === 'custom' && customHeaderUrl ? customHeaderUrl : (hdr?.mediaUrl || '');
             return (
-              <div className="border rounded-lg p-3 bg-gray-50 border-gray-200">
+              <div className="border rounded-lg p-3 bg-gray-50 border-gray-200" data-kkhs-preview>
                 <p className="text-xs font-medium text-gray-700 mb-2">Preview — what the contact receives</p>
                 <div className="flex justify-center">
                   <WhatsAppPhonePreview title={selTpl.name} data={{
@@ -374,7 +392,11 @@ export default function BroadcastsPage() {
             );
           })()}
           {waNumbers.length > 1 && (
-            <Select label="Send From Number" value={form.senderNumberId} onChange={(e) => setForm({ ...form, senderNumberId: e.target.value })}
+            <Select label="Send From Number" value={form.senderNumberId} onChange={(e) => {
+              const keep = senderWabaId(e.target.value) === senderWabaId(form.senderNumberId);
+              setForm({ ...form, senderNumberId: e.target.value, template: keep ? form.template : '' });
+              if (!keep) setVariables({});
+            }}
               options={waNumbers.map(n => ({ value: n.id, label: n.label }))} />
           )}
           {(() => {
@@ -506,7 +528,7 @@ export default function BroadcastsPage() {
                   <Plus className="w-4 h-4" /> Upload CSV
                   <input type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleCsvUpload(f); e.target.value = ''; }} />
                 </label>
-                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid numbers{ignoredCount(numbersText) > 0 ? ` · ${ignoredCount(numbersText)} ignored (invalid/duplicate)` : ''}</span>
+                <span className="text-xs text-gray-400">{parseNumbers(numbersText).length} valid number{parseNumbers(numbersText).length === 1 ? '' : 's'}{ignoredCount(numbersText) > 0 ? ` · ${ignoredCount(numbersText)} ignored (invalid/duplicate)` : ''}</span>
               </div>
               <p className="text-xs text-gray-400">These numbers will not be saved as contacts — the template is sent directly.</p>
             </div>

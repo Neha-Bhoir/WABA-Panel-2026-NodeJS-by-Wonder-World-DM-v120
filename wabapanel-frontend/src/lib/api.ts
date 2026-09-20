@@ -1,7 +1,8 @@
-import axios from 'axios';
+import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import toast from 'react-hot-toast';
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'https://waba-backend-6sug.onrender.com/api',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api',
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 });
@@ -26,6 +27,7 @@ api.interceptors.response.use(
       if (typeof window !== 'undefined') {
         localStorage.removeItem('token');
         localStorage.removeItem('workspaceId');
+        localStorage.removeItem('adminToken'); // ADM-23: never keep an impersonation switch-back token
         window.location.href = '/auth/login';
       }
     }
@@ -35,9 +37,48 @@ api.interceptors.response.use(
         window.location.href = '/client/billing?expired=1';
       }
     }
+    // SEC-31: an agent without this module's permission gets 403 from requireModule — say so
+    // (no redirect/logout; exact requireModule message only; one toast id so repeats don't stack)
+    const msg = error.response?.data?.message;
+    if (error.response?.status === 403 && msg === 'You do not have access to this module'
+        && typeof window !== 'undefined') {
+      toast.error(msg, { id: 'module-permission-403' });
+    }
     return Promise.reject(error);
   }
 );
+
+// PERF-13: identical GETs that are in flight at the same time (same URL + params + token +
+// workspace) share one network request; cachedGet() adds an opt-in short TTL cache. Any
+// non-GET request through `api` clears the TTL cache. /auth/ calls are never deduped or
+// cached. Store/licence status calls use fetch(), not this axios instance, so never pass here.
+const NO_CACHE_RE = /\/auth\//;
+const baseAdapter = axios.getAdapter(axios.defaults.adapter);
+const inflight = new Map<string, Promise<AxiosResponse>>();
+const ttlCache = new Map<string, { exp: number; res: AxiosResponse }>();
+
+api.defaults.adapter = (config) => {
+  if ((config.method || 'get').toLowerCase() !== 'get') { ttlCache.clear(); return baseAdapter(config); }
+  if (NO_CACHE_RE.test(config.url || '') || config.signal || config.cancelToken ||
+      (config.responseType && config.responseType !== 'json') || config.onDownloadProgress) return baseAdapter(config);
+  const h = config.headers || {};
+  const key = [api.getUri(config), h.Authorization || '', h['x-workspace-id'] || ''].join('|');
+  const ttl = (config as { cacheTtl?: number }).cacheTtl || 0;
+  const hit = ttl ? ttlCache.get(key) : undefined;
+  if (hit && hit.exp > Date.now()) return Promise.resolve({ ...hit.res, config });
+  let p = inflight.get(key);
+  if (!p) {
+    p = baseAdapter(config)
+      .then((res) => { if (ttl) ttlCache.set(key, { exp: Date.now() + ttl, res }); return res; })
+      .finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  // each caller gets its own response object (raw body), so transforms/mutations never leak
+  return p.then((res) => ({ ...res, config }));
+};
+
+export const cachedGet = (url: string, ttlMs = 30000, config: AxiosRequestConfig = {}) =>
+  api.get(url, { ...config, cacheTtl: ttlMs } as AxiosRequestConfig);
 
 export default api;
 
@@ -105,6 +146,8 @@ export const workspaceApi = {
   getSendingLimits: (id: string) => api.get(`/workspaces/${id}/whatsapp/sending-limits`),
   updateSendingLimits: (id: string, data: object) => api.put(`/workspaces/${id}/whatsapp/sending-limits`, data),
   embeddedSignup: (id: string, data: object) => api.post(`/workspaces/${id}/whatsapp/embedded-signup`, data),
+  // ADM-21: full disconnect (unsubscribes the app from the WABA + local reset), owner only
+  disconnectWhatsApp: (id: string) => api.post(`/workspaces/${id}/whatsapp/disconnect`),
   coexistenceSync: (id: string) => api.post(`/workspaces/${id}/whatsapp/coexistence-sync`),
   generateApiKey: (id: string) => api.post(`/workspaces/${id}/api-key`),
   listApiWebhooks: (id: string) => api.get(`/workspaces/${id}/api-webhooks`),
@@ -168,7 +211,8 @@ export const campaignApi = {
   schedule: (id: string, data: { scheduledAt: string; recurrence: string }) => api.post(`/campaigns/${id}/schedule`, data),
   pause: (id: string) => api.post(`/campaigns/${id}/pause`),
   abResults: (id: string) => api.get(`/campaigns/${id}/ab-results`),
-  report: (id: string) => api.get(`/campaigns/${id}/report`),
+  report: (id: string, params?: { page?: number; limit?: number; filter?: string; search?: string }) => api.get(`/campaigns/${id}/report`, { params: params || {}, timeout: 120000 }),
+  reportExport: (id: string, params?: { filter?: string; search?: string }) => api.get(`/campaigns/${id}/report/export`, { params: params || {}, responseType: 'blob', timeout: 600000 }),
   resendFailed: (id: string, opts?: { templateId?: string; audience?: string }) => api.post(`/campaigns/${id}/resend-failed`, opts || {}),
 };
 
@@ -409,7 +453,7 @@ export const paymentApi = {
   getWalletHistory: () => api.get('/payments/wallet/history'),
   getPlans: () => api.get('/payments/plans'),
   getGateways: (currency?: string) => api.get('/payments/gateways', { params: currency ? { currency } : {} }),
-  getCurrencies: () => api.get('/payments/currencies'),
+  getCurrencies: () => cachedGet('/payments/currencies', 60000),
   createOrder: (data: object) => api.post('/payments/order', data),
   downloadInvoice: (id: string) => api.get(`/payments/invoice/${id}`, { responseType: 'blob' }),
 };
@@ -778,7 +822,7 @@ export const invoiceApi = {
 
 // Platform (coupons, announcements, support tickets, system admin)
 export const platformApi = {
-  publicBranding: () => api.get('/public/branding'),
+  publicBranding: () => cachedGet('/public/branding', 60000),
   activeAnnouncements: () => api.get('/platform/announcements/active'),
   validateCoupon: (code: string, amount: number, planId?: string) => api.post('/platform/coupons/validate', { code, amount, planId }),
   // Support tickets (vendor)

@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Download, FileText, ChevronDown, MessageCircle } from 'lucide-react';
+import { RefreshCw, Download, FileText, ChevronDown, MessageCircle, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import CampaignReportAnalytics from '@/components/campaigns/CampaignReportAnalytics';
 import { campaignApi, templateApi } from '@/lib/api';
@@ -13,9 +13,14 @@ type ReportData = {
   campaign: { _id: string; name: string; status: string; template: string; createdAt: string; summary?: string; skipped?: number };
   counts: { total: number; sent: number; delivered: number; read: number; failed: number; deliveredTotal: number; sentTotal: number; replied: number };
   recipients: ReportRecipient[];
+  pagination?: { page: number; limit: number; total: number; pages: number; filter: string; search: string };
+  timeline?: { at: string; count: number }[];
   buttons: ReportButton[];
   failureReasons?: FailureReason[];
 };
+
+type ReportFilter = 'all' | 'sent' | 'delivered' | 'read' | 'failed' | 'replied';
+const PAGE_SIZE = 200;
 
 // Shared campaign delivery report (used by Broadcasts, Preset and Drip campaigns).
 // Opens when `campaignId` is set; fetches the report for that campaign id.
@@ -30,22 +35,61 @@ export default function CampaignReportModal({
 }) {
   const [report, setReport] = useState<ReportData | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
-  const [reportFilter, setReportFilter] = useState<'all' | 'sent' | 'delivered' | 'read' | 'failed' | 'replied'>('all');
+  const [reportFilter, setReportFilter] = useState<ReportFilter>('all');
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [pageLoading, setPageLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [templates, setTemplates] = useState<{ _id: string; name: string }[]>([]);
   const [resendTemplateId, setResendTemplateId] = useState('');
   const [resending, setResending] = useState(false);
   const [openBtn, setOpenBtn] = useState<string | null>(null);
 
+  // Summary + first page. The server aggregates counts/failure reasons/timeline and returns
+  // recipients one page at a time, so campaigns with lakhs of messages open instantly.
   const load = useCallback(async (id: string) => {
     setReportLoading(true);
-    setReportFilter('all');
+    setReportFilter('all'); setPage(1); setSearch(''); setSearchInput('');
     setResendTemplateId('');
     try {
-      const r = await campaignApi.report(id);
+      const r = await campaignApi.report(id, { page: 1, limit: PAGE_SIZE, filter: 'all' });
       setReport(r.data.data);
-    } catch { toast.error('Failed to load report'); }
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: string } }; message?: string };
+      toast.error(err.response?.data?.message || `Failed to load report${err.message ? ` (${err.message})` : ''}`);
+    }
     finally { setReportLoading(false); }
   }, []);
+
+  // Filter / page / search change -> only the recipient page is refetched (counts stay).
+  const loadPage = useCallback(async (id: string, f: ReportFilter, p: number, q: string) => {
+    setPageLoading(true);
+    try {
+      const r = await campaignApi.report(id, { page: p, limit: PAGE_SIZE, filter: f, search: q || undefined });
+      const d = r.data.data as ReportData;
+      setReport(prev => prev ? { ...prev, counts: d.counts, recipients: d.recipients, pagination: d.pagination, buttons: d.buttons, failureReasons: d.failureReasons } : d);
+    } catch { toast.error('Failed to load recipients'); }
+    finally { setPageLoading(false); }
+  }, []);
+
+  const changeFilter = (f: ReportFilter) => {
+    if (!campaignId) return;
+    setReportFilter(f); setPage(1);
+    loadPage(campaignId, f, 1, search);
+  };
+  const changePage = (p: number) => {
+    if (!campaignId || !report?.pagination) return;
+    const np = Math.min(Math.max(1, p), report.pagination.pages);
+    setPage(np);
+    loadPage(campaignId, reportFilter, np, search);
+  };
+  const applySearch = () => {
+    if (!campaignId) return;
+    const q = searchInput.trim();
+    setSearch(q); setPage(1);
+    loadPage(campaignId, reportFilter, 1, q);
+  };
 
   useEffect(() => {
     if (!campaignId) { setReport(null); return; }
@@ -84,11 +128,8 @@ export default function CampaignReportModal({
     setResending(false);
   };
 
-  const matchesFilter = (r: ReportRecipient) =>
-    reportFilter === 'all' ? true
-      : reportFilter === 'replied' ? !!r.replied
-      : reportFilter === 'delivered' ? (r.status === 'delivered' || r.status === 'read')
-      : r.status === reportFilter;
+  // rows already come filtered from the server
+  const matchesFilter = () => true;
 
   // A recipient who replied is shown as "replied" in the Status column (button-click
   // stats are separate and untouched). Chat link opens that contact's conversation
@@ -102,45 +143,34 @@ export default function CampaignReportModal({
     return h.startsWith('/') && typeof window !== 'undefined' ? `${window.location.origin}${h}` : h;
   };
 
-  const exportCsv = () => {
-    if (!report) return;
-    const c = report.counts;
-    const rows = report.recipients.filter(matchesFilter);
-    const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines: string[] = [];
-    lines.push(`Campaign,${esc(report.campaign.name)}`);
-    lines.push(`Template,${esc(report.campaign.template)}`);
-    lines.push('');
-    lines.push('Summary');
-    lines.push(`Total,${c.total}`);
-    lines.push(`Sent (not delivered),${c.sent}`);
-    lines.push(`Delivered,${c.deliveredTotal}`);
-    lines.push(`Read,${c.read}`);
-    lines.push(`Failed,${c.failed}`);
-    lines.push(`Replied,${c.replied}`);
-    if (report.buttons.length) {
-      lines.push('');
-      lines.push('Button clicks (number-wise)');
-      lines.push('Button,Clicks,Contact,Number');
-      report.buttons.forEach(b => {
-        if (b.contacts.length) {
-          b.contacts.forEach((ct, i) => lines.push([esc(i === 0 ? b.label : ''), esc(i === 0 ? b.count : ''), esc(ct.name || ''), esc(ct.phone || '')].join(',')));
-        } else {
-          lines.push([esc(b.label), esc(b.count), '', ''].join(','));
-        }
-      });
-    }
-    lines.push('');
-    lines.push(`Recipients (filter: ${reportFilter})`);
-    lines.push('Contact,Number,Status,Reason,Chat Link');
-    rows.forEach(r => lines.push([esc(r.name || ''), esc(r.phone), esc(dispStatus(r)), esc(r.error || ''), esc(chatHrefAbs(r))].join(',')));
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `report-${report.campaign.name.replace(/[^a-z0-9]+/gi, '_')}.csv`;
-    a.click(); URL.revokeObjectURL(url);
+  // Full CSV is streamed by the server (all rows of the current filter/search, any size) and
+  // the summary/button-click sheet is prepended here from the numbers already on screen.
+  const exportCsv = async () => {
+    if (!report || exporting) return;
+    setExporting(true);
+    try {
+      const c = report.counts;
+      const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const head: string[] = ['Summary', `Total,${c.total}`, `Sent (not delivered),${c.sent}`, `Delivered,${c.deliveredTotal}`, `Read,${c.read}`, `Failed,${c.failed}`, `Replied,${c.replied}`];
+      if (report.buttons.length) {
+        head.push('', 'Button clicks (number-wise)', 'Button,Clicks,Contact,Number');
+        report.buttons.forEach(b => {
+          if (b.contacts.length) b.contacts.forEach((ct, i) => head.push([esc(i === 0 ? b.label : ''), esc(i === 0 ? b.count : ''), esc(ct.name || ''), esc(ct.phone || '')].join(',')));
+          else head.push([esc(b.label), esc(b.count), '', ''].join(','));
+        });
+      }
+      head.push('', `Recipients (filter: ${reportFilter}${search ? `, search: ${search}` : ''})`);
+      const r = await campaignApi.reportExport(report.campaign._id, { filter: reportFilter, search: search || undefined });
+      const blob = new Blob([head.join('\n') + '\n', r.data as Blob], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `report-${report.campaign.name.replace(/[^a-z0-9]+/gi, '_')}-${reportFilter}.csv`;
+      a.click(); URL.revokeObjectURL(url);
+    } catch { toast.error('Export failed — try again'); }
+    finally { setExporting(false); }
   };
 
+  // PDF (print) = summary + the rows currently on screen (one page); full list -> CSV.
   const exportPdf = () => {
     if (!report) return;
     const c = report.counts;
@@ -167,7 +197,7 @@ export default function CampaignReportModal({
       <tr><td><b>Delivered</b></td><td>${c.deliveredTotal}</td><td><b>Read</b></td><td>${c.read}</td></tr>
       <tr><td><b>Failed</b></td><td>${c.failed}</td><td><b>Replied</b></td><td>${c.replied}</td></tr></table>
       ${btnHtml}
-      <h3>Recipients (filter: ${reportFilter})</h3>
+      <h3>Recipients (filter: ${reportFilter}${report.pagination && report.pagination.total > report.recipients.length ? ` — page ${report.pagination.page} of ${report.pagination.pages}, ${report.pagination.total} total; use Export CSV for the full list` : ''})</h3>
       <table><thead><tr><th>Contact</th><th>Number</th><th>Status</th><th>Reason</th><th>Chat</th></tr></thead><tbody>${rowsHtml}</tbody></table>
       <script>window.onload=function(){window.print();}</script></body></html>`;
     const w = window.open('', '_blank');
@@ -184,9 +214,9 @@ export default function CampaignReportModal({
       ) : report && (
         <div className="space-y-4">
           <div className="flex items-center justify-end gap-2">
-            <button onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50">
-              <Download className="w-4 h-4" /> Export CSV
+            <button onClick={exportCsv} disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              <Download className={`w-4 h-4 ${exporting ? 'animate-bounce' : ''}`} /> {exporting ? 'Preparing CSV…' : 'Export CSV'}
             </button>
             <button onClick={exportPdf}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50">
@@ -203,7 +233,7 @@ export default function CampaignReportModal({
               { key: 'failed' as const, label: 'Failed', value: report.counts.failed, color: 'text-red-600' },
               { key: 'replied' as const, label: 'Replied', value: report.counts.replied ?? 0, color: 'text-amber-600' },
             ].map(s => (
-              <button key={s.key} onClick={() => setReportFilter(s.key)}
+              <button key={s.key} onClick={() => changeFilter(s.key)}
                 className={`rounded-xl border p-3 text-left transition-colors ${reportFilter === s.key ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:border-gray-300'}`}>
                 <div className={`text-xl font-bold ${s.color}`}>{s.value}</div>
                 <div className="text-[11px] text-gray-500 leading-tight">{s.label}</div>
@@ -260,7 +290,7 @@ export default function CampaignReportModal({
             </div>
           )}
 
-          <CampaignReportAnalytics counts={report.counts} recipients={report.recipients} />
+          <CampaignReportAnalytics counts={report.counts} recipients={report.recipients} timeline={report.timeline} />
 
           {resendAudience && resendCount > 0 && (
             <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg px-4 py-2 border ${resendAudience === 'failed' ? 'bg-red-50 border-red-100' : 'bg-indigo-50 border-indigo-100'}`}>
@@ -286,7 +316,33 @@ export default function CampaignReportModal({
           )}
           <p className="text-[11px] text-gray-400 -mt-2">Tip: click a category above (Sent / Delivered / Read / Failed) to resend or retarget the template to just those recipients.</p>
 
-          <div className="max-h-80 overflow-y-auto border rounded-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input value={searchInput} onChange={e => setSearchInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') applySearch(); }}
+                  placeholder="Search number / name" className="pl-7 pr-2 py-1.5 text-sm border border-gray-300 rounded-lg w-52" />
+              </div>
+              <button onClick={applySearch} className="px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">Search</button>
+              {search && <button onClick={() => { setSearchInput(''); setSearch(''); setPage(1); if (campaignId) loadPage(campaignId, reportFilter, 1, ''); }} className="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700">Clear</button>}
+            </div>
+            {report.pagination && (
+              <div className="flex items-center gap-2 text-xs text-gray-500">
+                <span>{report.pagination.total.toLocaleString()} recipient(s){report.pagination.pages > 1 ? ` · page ${page} / ${report.pagination.pages}` : ''}</span>
+                {report.pagination.pages > 1 && (
+                  <>
+                    <button onClick={() => changePage(page - 1)} disabled={page <= 1 || pageLoading} className="p-1 border border-gray-300 rounded disabled:opacity-40 hover:bg-gray-50"><ChevronLeft className="w-4 h-4" /></button>
+                    <input type="number" min={1} max={report.pagination.pages} value={page}
+                      onChange={e => setPage(parseInt(e.target.value, 10) || 1)} onBlur={() => changePage(page)} onKeyDown={e => { if (e.key === 'Enter') changePage(page); }}
+                      className="w-14 px-1 py-0.5 text-center border border-gray-300 rounded text-xs" />
+                    <button onClick={() => changePage(page + 1)} disabled={page >= report.pagination.pages || pageLoading} className="p-1 border border-gray-300 rounded disabled:opacity-40 hover:bg-gray-50"><ChevronRight className="w-4 h-4" /></button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className={`max-h-80 overflow-y-auto border rounded-lg ${pageLoading ? 'opacity-60' : ''}`}>
             <table className="w-full text-sm">
               <thead className="bg-gray-50 sticky top-0">
                 <tr className="text-left text-gray-500">
@@ -324,7 +380,7 @@ export default function CampaignReportModal({
                     </tr>
                   ))}
                 {report.recipients.length === 0 && (
-                  <tr><td colSpan={5} className="px-3 py-8 text-center text-gray-400">No recipient records yet.</td></tr>
+                  <tr><td colSpan={5} className="px-3 py-8 text-center text-gray-400">{search || reportFilter !== 'all' ? 'No recipients match this filter.' : 'No recipient records yet.'}</td></tr>
                 )}
               </tbody>
             </table>

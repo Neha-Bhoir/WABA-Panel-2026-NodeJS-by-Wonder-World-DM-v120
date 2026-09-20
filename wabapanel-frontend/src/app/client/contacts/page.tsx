@@ -9,6 +9,7 @@ import Badge from '@/components/ui/Badge';
 import { contactApi, tagApi, dataFieldApi, badgeApi, segmentApi } from '@/lib/api';
 import api from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
+import { getSocket } from '@/lib/socket';
 import type { Contact, Tag } from '@/types';
 import toast from 'react-hot-toast';
 
@@ -111,6 +112,74 @@ export default function ContactsPage() {
     segmentApi.list().then(r => setSegments(r.data.data || [])).catch(() => {});
   }, []);
 
+  // FEAT-01: "Delete all matching" - owner / workspace admin / super_admin only (the backend enforces the same).
+  const canDeleteAll = useAuthStore(s => {
+    const u = s.user;
+    if (!u || u.role === 'agent') return false;
+    if (u.role === 'super_admin') return true;
+    const ws = s.currentWorkspace;
+    if (!ws) return false;
+    const idOf = (x: unknown) => (x && typeof x === 'object' ? String((x as { _id?: string })._id || '') : String(x || ''));
+    return idOf(ws.owner) === u._id || (ws.members || []).some(m => idOf(m.user) === u._id && m.role === 'admin');
+  });
+  const [showDeleteAll, setShowDeleteAll] = useState(false);
+  const [deleteAllText, setDeleteAllText] = useState('');
+  const [startingDeleteAll, setStartingDeleteAll] = useState(false);
+  const [deleteAllJob, setDeleteAllJob] = useState<{ running: boolean; total: number; deleted: number } | null>(null);
+
+  useEffect(() => {
+    api.get('/contacts/delete-all/status').then(r => {
+      const j = r.data.data;
+      if (j?.running) setDeleteAllJob({ running: true, total: j.total, deleted: j.deleted });
+    }).catch(() => {});
+    const s = getSocket();
+    const onProgress = (p: { total: number; deleted: number; done: boolean; error?: string }) => {
+      setDeleteAllJob({ running: !p.done, total: p.total, deleted: p.deleted });
+      if (p.done) {
+        if (p.error) toast.error(`Delete stopped after ${p.deleted} contact(s): ${p.error}`);
+        else toast.success(`${p.deleted} contact(s) deleted`);
+        fetchContacts();
+      }
+    };
+    s?.on('contacts_delete_progress', onProgress);
+    return () => { s?.off('contacts_delete_progress', onProgress); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Fallback when the socket is not connected: poll the job status while it runs.
+  useEffect(() => {
+    if (!deleteAllJob?.running) return;
+    const t = setInterval(() => {
+      api.get('/contacts/delete-all/status').then(r => {
+        const j = r.data.data;
+        if (!j) return;
+        setDeleteAllJob({ running: !!j.running, total: j.total, deleted: j.deleted });
+        if (!j.running) fetchContacts();
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deleteAllJob?.running]);
+
+  const handleDeleteAll = async () => {
+    if (deleteAllText !== 'DELETE' || startingDeleteAll) return;
+    setStartingDeleteAll(true);
+    try {
+      const filter = { search: search || undefined, tag: tagFilter || undefined, status: statusFilter || undefined, channel: channelFilter || undefined };
+      const res = await api.post('/contacts/delete-all', { confirm: 'DELETE', filter, expectedCount: total });
+      toast.success(res.data.message || 'Deleting contacts...');
+      setDeleteAllJob({ running: true, total: res.data.data?.total || total, deleted: 0 });
+      setShowDeleteAll(false);
+      setSelectedIds([]);
+    } catch (err: unknown) {
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      toast.error(error.response?.data?.message || 'Delete failed');
+      if (error.response?.status === 409) fetchContacts();
+    } finally {
+      setStartingDeleteAll(false);
+    }
+  };
+
   const getDefaultCustomFields = (): Record<string, string> => {
     const defaults: Record<string, string> = {};
     dataFields.forEach(f => { defaults[f.name] = f.defaultValue || ''; });
@@ -143,9 +212,8 @@ export default function ContactsPage() {
 
   const handleDelete = async (id: string) => {
     if (submitting) return;
-    setSubmitting(true);
-
     if (!confirm('Delete this contact?')) return;
+    setSubmitting(true);
     try {
       await contactApi.delete(id);
       toast.success('Contact deleted');
@@ -156,10 +224,9 @@ export default function ContactsPage() {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleBulkDelete = async () => {
     if (submitting) return;
-    setSubmitting(true);
-
     if (selectedIds.length === 0) return;
     if (!confirm(`Delete ${selectedIds.length} selected contacts?`)) return;
+    setSubmitting(true);
     setDeleting(true);
     try {
       await contactApi.bulkDelete(selectedIds);
@@ -279,6 +346,8 @@ export default function ContactsPage() {
     setForm(prev => ({ ...prev, customFields: { ...prev.customFields, [fieldName]: value } }));
   };
 
+  // LV-07: one checkbox column only. The page's own column is kept (it feeds selectedIds for the
+  // Tags / Group bulk-assign and "Delete N Selected"); the Table's own column is not enabled.
   const columns = [
     { key: 'select', title: (
       <input type="checkbox" checked={contacts.length > 0 && selectedIds.length === contacts.length} onChange={toggleSelectAll} className="rounded text-emerald-600" />
@@ -397,14 +466,14 @@ export default function ContactsPage() {
         <div className="flex gap-2">
           <Button variant="outline" icon={<Download className="w-4 h-4" />} onClick={handleExport}>Export</Button>
           <Button variant="outline" icon={<FileDown className="w-4 h-4" />} onClick={handleDownloadTemplate}>Template</Button>
-          <input ref={importFileRef} type="file" accept=".csv" className="hidden" onChange={handleImport} />
+          <input ref={importFileRef} type="file" accept=".csv,.xlsx,.xls,.ods,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" className="hidden" onChange={handleImport} />
           <Button variant="outline" icon={<Upload className="w-4 h-4" />} onClick={() => setShowImport(true)} loading={importing}>Import</Button>
           <Button icon={<Plus className="w-4 h-4" />} onClick={openAdd}>Add Contact</Button>
         </div>
       </div>
 
-      <div className="flex gap-4 items-center">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-wrap gap-4 items-center">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text" placeholder="Search contacts..." value={search} onChange={(e) => setSearch(e.target.value)}
@@ -450,6 +519,11 @@ export default function ContactsPage() {
             Delete {selectedIds.length} Selected
           </Button>
         )}
+        {canDeleteAll && total > 0 && !deleteAllJob?.running && (
+          <Button variant="danger" icon={<Trash2 className="w-4 h-4" />} onClick={() => { setDeleteAllText(''); setShowDeleteAll(true); }}>
+            Delete all {total} matching
+          </Button>
+        )}
         <div className="ml-auto flex items-center gap-2 text-sm text-gray-500">
           <span>Show</span>
           <select
@@ -463,7 +537,19 @@ export default function ContactsPage() {
         </div>
       </div>
 
-      <Table columns={visibleColumns} data={contacts} loading={loading} pagination={{ page, totalPages, total, onPageChange: setPage }} onRowClick={(c: Contact) => { setDetailContact(c); setActivityLoading(true); api.get('/conversations', { params: { contact: c._id, limit: 10 } }).then(r => setContactActivity((r.data.data || []).map((cv: { _id: string; status?: string; lastMessage?: { text?: string }; updatedAt?: string }) => ({ _id: cv._id, action: cv.status === 'closed' ? 'Chat resolved' : 'Chat active', details: cv.lastMessage?.text || '', createdAt: cv.updatedAt || '' })))).catch(() => setContactActivity([])).finally(() => setActivityLoading(false)); }} onBulkDelete={isAgent ? undefined : async (ids) => { await Promise.all(ids.map((id) => contactApi.delete(id).catch(() => null))); fetchContacts(); }} />
+      {deleteAllJob?.running && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+          <div className="flex items-center justify-between text-sm font-medium text-red-800">
+            <span>Deleting contacts in the background...</span>
+            <span>{deleteAllJob.deleted} / {deleteAllJob.total}</span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-red-100">
+            <div className="h-full bg-red-600 transition-all" style={{ width: `${deleteAllJob.total ? Math.min(100, Math.round((deleteAllJob.deleted * 100) / deleteAllJob.total)) : 0}%` }} />
+          </div>
+        </div>
+      )}
+
+      <Table columns={visibleColumns} data={contacts} loading={loading} pagination={{ page, totalPages, total, onPageChange: setPage }} onRowClick={(c: Contact) => { setDetailContact(c); setActivityLoading(true); api.get('/conversations', { params: { contact: c._id, limit: 10 } }).then(r => setContactActivity((r.data.data || []).map((cv: { _id: string; status?: string; lastMessage?: { text?: string }; updatedAt?: string }) => ({ _id: cv._id, action: cv.status === 'closed' ? 'Chat resolved' : 'Chat active', details: cv.lastMessage?.text || '', createdAt: cv.updatedAt || '' })))).catch(() => setContactActivity([])).finally(() => setActivityLoading(false)); }} />
 
       {/* Contact Detail Drawer */}
       {detailContact && (
@@ -564,7 +650,8 @@ export default function ContactsPage() {
 
       <Modal isOpen={showImport} onClose={() => setShowImport(false)} title="Import Contacts">
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">CSV ki tags/segments columns ke saath-saath, yahan chuni gayi tag aur segment sabhi imported contacts par lag jayengi.</p>
+          <p className="text-sm text-gray-500">CSV/Excel (.xlsx) ki tags/segments columns ke saath-saath, yahan chuni gayi tag aur segment sabhi imported contacts par lag jayengi.</p>
+          <p className="text-xs text-gray-400">Tip: Excel file (.xlsx) seedha upload karo — CSV me phone 9.19E+11 jaisa ban kar digits kho deta hai.</p>
           <div>
             <p className="text-sm font-medium text-gray-700 mb-2">Tags</p>
             <div className="flex gap-2 flex-wrap">
@@ -599,7 +686,7 @@ export default function ContactsPage() {
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setShowImport(false)}>Cancel</Button>
-            <Button icon={<Upload className="w-4 h-4" />} loading={importing} onClick={() => importFileRef.current?.click()}>Choose CSV &amp; Import</Button>
+            <Button icon={<Upload className="w-4 h-4" />} loading={importing} onClick={() => importFileRef.current?.click()}>Choose CSV / Excel &amp; Import</Button>
           </div>
         </div>
       </Modal>
@@ -665,6 +752,32 @@ export default function ContactsPage() {
           <div className="flex justify-end gap-2 pt-4">
             <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
             <Button onClick={handleSave}>{editContact ? 'Update' : 'Create'}</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* FEAT-01: typed-DELETE confirmation for "Delete all matching" */}
+      <Modal isOpen={showDeleteAll} onClose={() => { if (!startingDeleteAll) setShowDeleteAll(false); }} title="Delete all matching contacts">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            This permanently deletes <b>{total}</b> contact(s)
+            {(search || tagFilter || statusFilter || channelFilter) ? ' matching the current filters' : ' - no filter is set, so this is every contact in this workspace'}, together with their chats, messages and notes.
+            Open appointments are cancelled and CRM deals are kept without a contact. This cannot be undone: export first if you may need the list.
+          </p>
+          {(search || tagFilter || statusFilter || channelFilter) && (
+            <ul className="list-disc pl-5 text-xs text-gray-500">
+              {search && <li>Search: {search}</li>}
+              {tagFilter && <li>Tag: {tags.find(t => t._id === tagFilter)?.name || tagFilter}</li>}
+              {statusFilter && <li>Status: {statusFilter}</li>}
+              {channelFilter && <li>Platform: {CHANNEL_LABELS[channelFilter] || channelFilter}</li>}
+            </ul>
+          )}
+          <Input label="Type DELETE to confirm" value={deleteAllText} onChange={(e) => setDeleteAllText(e.target.value)} placeholder="DELETE" />
+          <div className="flex justify-end gap-2 pt-2">
+            <button onClick={() => setShowDeleteAll(false)} disabled={startingDeleteAll} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">Cancel</button>
+            <button onClick={handleDeleteAll} disabled={deleteAllText !== 'DELETE' || startingDeleteAll} className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+              <Trash2 className="h-4 w-4" /> {startingDeleteAll ? 'Starting...' : `Delete ${total} contact(s)`}
+            </button>
           </div>
         </div>
       </Modal>

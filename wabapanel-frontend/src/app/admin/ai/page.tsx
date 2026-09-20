@@ -10,8 +10,11 @@ import toast from 'react-hot-toast';
 interface AIProvider { name: string; displayName: string; model: string; apiKey: string; baseUrl: string; isActive: boolean; hasKey?: boolean; }
 
 interface VendorAssignment { enabled: boolean; provider: string; model: string; endpoint: string; hasKey: boolean; }
-interface VendorAi { _id: string; name: string; email: string; companyName?: string; hasOwnKey: boolean; assignment: VendorAssignment; }
-type VendorEdit = VendorAssignment & { apiKey: string };
+interface VendorQuota { monthlyTokens: number | null; extraTokens: number; used: number; requests: number; limit: number; source: string; blocked: boolean; month: string; }
+interface VendorAi { _id: string; name: string; email: string; companyName?: string; hasOwnKey: boolean; assignment: VendorAssignment; quota?: VendorQuota; }
+type VendorEdit = VendorAssignment & { apiKey: string; monthlyTokens: string; extraTokens: string };
+
+const fmtTokens = (n: number) => (n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 const PROVIDER_OPTIONS = [
   { value: 'openai', label: 'OpenAI' },
@@ -51,7 +54,13 @@ export default function AIPage() {
       const list: VendorAi[] = r.data.data || [];
       setVendors(list);
       const map: Record<string, VendorEdit> = {};
-      list.forEach(v => { map[v._id] = { ...v.assignment, apiKey: '' }; });
+      list.forEach(v => {
+        map[v._id] = {
+          ...v.assignment, apiKey: '',
+          monthlyTokens: v.quota && v.quota.monthlyTokens !== null ? String(v.quota.monthlyTokens) : '',
+          extraTokens: v.quota ? String(v.quota.extraTokens || 0) : '0',
+        };
+      });
       setEdits(map);
     }).catch(() => {});
   };
@@ -70,7 +79,11 @@ export default function AIPage() {
     if (!e) return;
     setSavingVendor(id);
     try {
-      const payload: Record<string, unknown> = { enabled: e.enabled, provider: e.provider, model: e.model, endpoint: e.endpoint };
+      const payload: Record<string, unknown> = {
+        enabled: e.enabled, provider: e.provider, model: e.model, endpoint: e.endpoint,
+        monthlyTokens: e.monthlyTokens.trim() === '' ? null : Number(e.monthlyTokens),
+        extraTokens: Number(e.extraTokens) || 0,
+      };
       if (e.apiKey && !e.apiKey.startsWith('****')) payload.apiKey = e.apiKey;
       await adminApi.updateVendorAiAssignment(id, payload);
       toast.success('Vendor AI saved');
@@ -155,6 +168,7 @@ export default function AIPage() {
           <div>
             <h2 className="text-lg font-bold text-gray-900">Per-Vendor AI Assignment</h2>
             <p className="text-gray-500 text-sm">Assign a provider &amp; key to specific vendors. Used only when a vendor has not set their own key in Client &rarr; AI Settings. If left off, the global provider above is used.</p>
+            <p className="text-gray-500 text-sm mt-1"><b>Token limit</b> (optional): monthly AI tokens a vendor may use on your key (per-vendor override, else the plan&apos;s &quot;AI tokens per month&quot; limit; blank/-1 = unlimited). AI stops when the limit is reached; <b>Extra</b> grants a one-off top-up for the current month. Vendors using their own key are never limited.</p>
           </div>
         </div>
         <Input placeholder="Search vendor by name / email / company" value={vendorSearch} onChange={e => setVendorSearch(e.target.value)} className="my-3 max-w-md" />
@@ -167,6 +181,9 @@ export default function AIPage() {
                 <th className="py-2 pr-3">Provider</th>
                 <th className="py-2 pr-3">Model</th>
                 <th className="py-2 pr-3">API Key</th>
+                <th className="py-2 pr-3">Token limit / mo</th>
+                <th className="py-2 pr-3">Extra (this month)</th>
+                <th className="py-2 pr-3">Used</th>
                 <th className="py-2 pr-3"></th>
               </tr>
             </thead>
@@ -195,13 +212,27 @@ export default function AIPage() {
                       <input type="password" value={e.apiKey} onChange={ev => updateEdit(v._id, 'apiKey', ev.target.value)} placeholder={v.assignment.hasKey ? '•••• saved' : 'API key'} className="border rounded-lg px-2 py-1.5 text-sm w-44" />
                     </td>
                     <td className="py-2 pr-3">
+                      <input type="number" min={0} value={e.monthlyTokens} onChange={ev => updateEdit(v._id, 'monthlyTokens', ev.target.value)} placeholder={v.quota && v.quota.source === 'plan' ? `plan: ${fmtTokens(v.quota.limit)}` : 'plan / unlimited'} className="border rounded-lg px-2 py-1.5 text-sm w-32" />
+                    </td>
+                    <td className="py-2 pr-3">
+                      <input type="number" min={0} value={e.extraTokens} onChange={ev => updateEdit(v._id, 'extraTokens', ev.target.value)} className="border rounded-lg px-2 py-1.5 text-sm w-28" />
+                    </td>
+                    <td className="py-2 pr-3 whitespace-nowrap">
+                      {v.quota ? (
+                        <span className={v.quota.blocked ? 'text-red-600 font-medium' : 'text-gray-700'}>
+                          {fmtTokens(v.quota.used)}{v.quota.limit >= 0 ? ` / ${fmtTokens(v.quota.limit + v.quota.extraTokens)}` : ''}
+                          {v.quota.blocked ? ' · limit reached' : ''}
+                        </span>
+                      ) : '—'}
+                    </td>
+                    <td className="py-2 pr-3">
                       <Button variant="secondary" loading={savingVendor === v._id} onClick={() => saveVendor(v._id)}>Save</Button>
                     </td>
                   </tr>
                 );
               })}
               {filteredVendors.length === 0 && (
-                <tr><td colSpan={6} className="py-4 text-center text-gray-400">No vendors</td></tr>
+                <tr><td colSpan={9} className="py-4 text-center text-gray-400">No vendors</td></tr>
               )}
             </tbody>
           </table>

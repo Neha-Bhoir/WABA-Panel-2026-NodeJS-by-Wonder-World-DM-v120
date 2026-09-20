@@ -12,6 +12,7 @@ import { paymentApi } from '@/lib/api';
 import ManualPaymentModal, { ManualInfo } from '@/components/billing/ManualPaymentModal';
 import { useAuthStore } from '@/stores/authStore';
 import useBranding from '@/lib/useBranding';
+import KkhsUsageGrid from '@/components/kkhs/KkhsUsageGrid';
 import toast from 'react-hot-toast';
 
 interface WalletTransaction {
@@ -281,6 +282,8 @@ export default function BillingPage() {
           </div>
         </Card>
       )}
+
+      <KkhsUsageGrid />
 
       <Card>
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Transaction History</h3>

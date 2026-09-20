@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
+import { SiteSettingsContext } from '@/components/SiteContentProvider';
 import Link from 'next/link';
 import {
   MessageSquare, Send, Users, BarChart3, Bot, Zap, Phone,
@@ -61,7 +62,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
   const theme = useSiteTheme(initialTheme);
   const L = theme.layout || { nav: 'floating', hero: 'centered', features: 'grid' };
   const navDark = L.nav === 'dark';
-  const [settings, setSettings] = useState<any>(null);
+  const [settings, setSettings] = useState<any>(useContext(SiteSettingsContext));
   const [plans, setPlans] = useState<any[]>([]);
   const [currencySymbol, setCurrencySymbol] = useState('\u20b9');
   const [cycle, setCycle] = useState<'monthly' | 'quarterly' | 'yearly'>('monthly');
@@ -84,7 +85,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
     }).catch(() => {});
   }, []);
 
-  const biz = settings?.business || { name: 'KKHS Media', tagline: 'WhatsApp Business Platform' };
+  const biz = settings?.business || { name: '', tagline: '' };
   const logo = settings?.branding?.logo;
   const faqs = h.faqs;
 
@@ -681,6 +682,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
                 <li><Link href="/privacy" className="hover:text-violet-600 transition-colors">Privacy Policy</Link></li>
                 <li><Link href="/terms" className="hover:text-violet-600 transition-colors">Terms of Service</Link></li>
                 <li><Link href="/data-deletion" className="hover:text-violet-600 transition-colors">Data Deletion</Link></li>
+                <li><Link href="/refund-policy" className="hover:text-violet-600 transition-colors">Refund Policy</Link></li>
               </ul>
             </div>
 
@@ -700,6 +702,7 @@ export default function HomeLanding({ initialTheme, initialContent }: { initialT
             <div className="flex items-center gap-4 text-sm text-gray-400">
               <Link href="/privacy" className="hover:text-violet-600">Privacy</Link>
               <Link href="/terms" className="hover:text-violet-600">Terms</Link>
+              <Link href="/refund-policy" className="hover:text-violet-600">Refund Policy</Link>
               <Link href="/data-deletion" className="hover:text-violet-600">Data Deletion</Link>
               <Link href="/about" className="hover:text-violet-600">About</Link>
               <Link href="/team" className="hover:text-violet-600">Team</Link>

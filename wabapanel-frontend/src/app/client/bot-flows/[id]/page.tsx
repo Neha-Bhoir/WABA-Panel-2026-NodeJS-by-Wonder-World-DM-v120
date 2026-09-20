@@ -15,10 +15,11 @@ interface FlowButton { title: string; next: string }
 // A `next` value can hold multiple node ids joined by '.' (node ids never contain dots)
 const splitNext = (v: string) => (v || '').split('.').filter(Boolean);
 const joinNext = (ids: string[]) => ids.join('.');
-const toggleNext = (v: string, targetId: string) => {
+const addNext = (v: string, targetId: string) => {
   const ids = splitNext(v);
-  return joinNext(ids.includes(targetId) ? ids.filter(x => x !== targetId) : [...ids, targetId]);
+  return joinNext(ids.includes(targetId) ? ids : [...ids, targetId]);
 };
+const dropNext = (v: string, targetId: string) => joinNext(splitNext(v).filter(x => x !== targetId));
 interface FlowRow { title: string; description: string; next: string }
 interface FlowNode {
   id: string; name: string; type: 'text' | 'media' | 'interactive' | 'template' | 'preset' | 'action' | 'products' | 'webhook' | 'api_call' | 'question' | 'wait_input' | 'delay' | 'condition' | 'email' | 'location' | 'ai_reply' | 'subflow' | 'sheets' | 'gmeet' | 'gdocs' | 'gforms' | 'gcontacts' | 'form' | 'set_variable' | 'wait_until' | 'biz_hours' | 'goto' | 'ab_split' | 'end';
@@ -44,7 +45,7 @@ interface FlowNode {
   header: string; headerType: string; headerMediaUrl: string; footer: string; mode: 'buttons' | 'list' | 'cta';
   ctaText: string; ctaUrl: string; ctas: { text: string; url: string }[];
   buttons: FlowButton[]; listButtonText: string; rows: FlowRow[];
-  templateName: string; templateLanguage: string; presetId: string; next: string; x: number; y: number;
+  templateName: string; templateLanguage: string; templateVars?: string[]; presetId: string; next: string; x: number; y: number;
 }
 interface Flow { _id: string; name: string; triggerKeywords: string[]; isActive: boolean; startNode: string; startX: number; startY: number; nodes: FlowNode[] }
 interface PortPos { x: number; y: number }
@@ -236,7 +237,11 @@ export default function BotFlowBuilderPage() {
   const [addMenu, setAddMenu] = useState(false);
   const [editing, setEditing] = useState<FlowNode | null>(null);
   const [saving, setSaving] = useState(false);
-  const [templates, setTemplates] = useState<{ _id: string; name: string; language?: string }[]>([]);
+  const [templates, setTemplates] = useState<{ _id: string; name: string; language?: string; body?: string }[]>([]);
+  const templateVarCount = (name: string) => {
+    const m = (templates.find(t => t.name === name)?.body || '').match(/\{\{(\d+)\}\}/g) || [];
+    return m.length ? Math.max(...m.map(x => parseInt(x.replace(/\D/g, ''), 10))) : 0;
+  };
   const [presets, setPresets] = useState<{ _id: string; name: string }[]>([]);
   const [tags, setTags] = useState<{ _id: string; name: string }[]>([]);
   const [gwConnected, setGwConnected] = useState(true);
@@ -258,6 +263,7 @@ export default function BotFlowBuilderPage() {
   const [connectFrom, setConnectFrom] = useState<ConnectFrom | null>(null);
   // true while an output port was armed by pressing the mouse down (drag-to-connect)
   const dragArmRef = useRef(false);
+  const [mousePos, setMousePos] = useState<PortPos | null>(null);
   const [ports, setPorts] = useState<Record<string, PortPos>>({});
   const canvasRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -267,6 +273,10 @@ export default function BotFlowBuilderPage() {
   const [dirty, setDirty] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
   const loadedRef = useRef(false);
+  // SEC-15 webhook trigger: the keyed URL is only ever returned once (create / generate)
+  const [triggerUrl, setTriggerUrl] = useState<string | null>(null);
+  const [hasKey, setHasKey] = useState(false);
+  const [genKey, setGenKey] = useState(false);
 
   useEffect(() => {
     if (!loadedRef.current) return;
@@ -304,9 +314,11 @@ export default function BotFlowBuilderPage() {
       setIsActive(!!f.isActive);
       setHits((f as unknown as { nodeHits?: Record<string, number> }).nodeHits || {});
       setRuns((f as unknown as { runs?: number }).runs || 0);
+      setHasKey(!!(f as unknown as { hasWebhookKey?: boolean }).hasWebhookKey);
+      try { const k = `bfTriggerUrl:${id}`; const u = sessionStorage.getItem(k); if (u) { setTriggerUrl(u); sessionStorage.removeItem(k); } } catch { /* ignore */ }
       setTimeout(() => { loadedRef.current = true; }, 300);
     }).catch(() => { toast.error('Flow not found'); router.push('/client/bot-flows'); });
-    templateApi.list({ limit: 500 }).then(r => setTemplates(((r.data.data || []) as { _id: string; name: string; language?: string; status?: string }[]).filter(t => (t.status || '').toLowerCase() === 'approved'))).catch(() => {});
+    templateApi.list({ limit: 500 }).then(r => setTemplates(((r.data.data || []) as { _id: string; name: string; language?: string; body?: string; status?: string }[]).filter(t => (t.status || '').toLowerCase() === 'approved'))).catch(() => {});
     presetMessageApi.list().then(r => setPresets(((r.data.data || []) as { _id: string; name: string }[]))).catch(() => {});
     tagApi.list().then(r => setTags(r.data.data || [])).catch(() => {});
     teamApi.listAgents().then(r => setAgents(r.data.data || [])).catch(() => {});
@@ -339,6 +351,8 @@ export default function BotFlowBuilderPage() {
   // Dragging
   const onDragStart = (e: React.MouseEvent, target: string) => {
     e.preventDefault();
+    // While a connection is armed a press on a card picks it as the target instead of moving it.
+    if (connectFrom && (connectFrom.kind === 'start' || connectFrom.nodeId !== target)) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const cRect = canvas.getBoundingClientRect();
@@ -362,14 +376,61 @@ export default function BotFlowBuilderPage() {
     window.addEventListener('mouseup', up);
   };
 
+  // First spot in the visible area that no card already occupies (scans right, then down).
+  const freeSpot = () => {
+    const c = canvasRef.current;
+    const x0 = (c?.scrollLeft || 0) / zoom + 340, y0 = (c?.scrollTop || 0) / zoom + 80;
+    const cols = Math.max(1, Math.floor(((c?.clientWidth || 900) / zoom - 340) / 300));
+    for (let i = 0; i < 400; i++) {
+      const x = x0 + (i % cols) * 300, y = y0 + Math.floor(i / cols) * 240;
+      const taken = nodes.some(n => Math.abs(n.x - x) < 270 && Math.abs(n.y - y) < 200) || (Math.abs(startPos.x - x) < 270 && Math.abs(startPos.y - y) < 200);
+      if (!taken) return { x, y };
+    }
+    return { x: x0, y: y0 };
+  };
+
   // Palette: click adds a card in a free spot, drag-and-drop adds it where it is dropped.
   const addNode = (type: FlowNode['type'], actionType?: string, at?: { x: number; y: number }) => {
-    const c = canvasRef.current;
-    const pos = at || {
-      x: (c?.scrollLeft || 0) + 340 + (nodes.length % 3) * 40,
-      y: (c?.scrollTop || 0) + 80 + (nodes.length % 4) * 60,
-    };
+    const pos = at || freeSpot();
     setEditing(newNode(type, Math.max(0, pos.x), Math.max(0, pos.y), actionType));
+  };
+
+  // Auto arrange: columns by distance from Trigger, rows by measured card height.
+  const autoArrange = () => {
+    const heights: Record<string, number> = {};
+    canvasRef.current?.querySelectorAll<HTMLElement>('[data-node]').forEach(el => { heights[el.dataset.node as string] = el.offsetHeight / zoom; });
+    const outs = (n: FlowNode) => [n.next, n.nextTrue || '', n.nextFalse || '', ...n.buttons.map(b => b.next), ...n.rows.map(r => r.next)].flatMap(splitNext);
+    const depth: Record<string, number> = {};
+    const queue: string[] = splitNext(startNode);
+    queue.forEach(id => { depth[id] = 1; });
+    while (queue.length) {
+      const id = queue.shift() as string;
+      const n = nodes.find(x => x.id === id);
+      if (!n) continue;
+      outs(n).forEach(t => { if (depth[t] === undefined && nodes.some(x => x.id === t)) { depth[t] = depth[id] + 1; queue.push(t); } });
+    }
+    const unreachedDepth = 1 + Math.max(0, ...Object.values(depth));
+    nodes.forEach(n => { if (depth[n.id] === undefined) depth[n.id] = unreachedDepth; });
+    // Each depth becomes a column group; a column wraps to a new column once it gets taller than MAX_COL_H.
+    const MAX_COL_H = 2400;
+    const groups: Record<number, FlowNode[]> = {};
+    nodes.forEach(n => { (groups[depth[n.id]] ||= []).push(n); });
+    const pos: Record<string, { x: number; y: number }> = {};
+    let x = 360;
+    Object.keys(groups).map(Number).sort((a, b) => a - b).forEach(d => {
+      let y = 60;
+      groups[d].forEach(n => {
+        const h = (heights[n.id] || 160) + 40;
+        if (y > 60 && y + h > MAX_COL_H) { y = 60; x += 320; }
+        pos[n.id] = { x, y };
+        y += h;
+      });
+      x += 320;
+    });
+    const placed = nodes.map(n => ({ ...n, ...pos[n.id] }));
+    setStartPos({ x: 40, y: 60 });
+    setNodes(placed);
+    toast.success('Flow arranged');
   };
 
   const onCanvasDrop = (e: React.DragEvent) => {
@@ -389,7 +450,11 @@ export default function BotFlowBuilderPage() {
   const handleSave = useCallback(async (active?: boolean, opts?: { silent?: boolean }) => {
     setSaving(true);
     try {
-      await botFlowApi.update(id, { nodes, startNode, startX: startPos.x, startY: startPos.y, isActive: active !== undefined ? active : isActive });
+      const payload: Record<string, unknown> = { nodes, startNode, startX: startPos.x, startY: startPos.y };
+      if (active !== undefined) payload.isActive = active;
+      const res = await botFlowApi.update(id, payload);
+      const saved = res?.data?.data as Flow | undefined;
+      if (saved && typeof saved.isActive === 'boolean') setIsActive(saved.isActive);
       if (!opts?.silent) toast.success('Flow saved');
       setDirty(false);
       setAutoSaved(true);
@@ -398,7 +463,7 @@ export default function BotFlowBuilderPage() {
       if (!opts?.silent) toast.error(e.response?.data?.message || 'Save failed');
     }
     setSaving(false);
-  }, [id, nodes, startNode, startPos, isActive]);
+  }, [id, nodes, startNode, startPos]);
 
   // Auto-save: debounce ~1.5s after any change so work is never lost
   const handleSaveRef = useRef(handleSave);
@@ -416,27 +481,50 @@ export default function BotFlowBuilderPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Connect: click (or drag from) an output port, then click anywhere on the target card
+  const targetsOf = (c: ConnectFrom, list: FlowNode[] = nodes): string[] => {
+    if (c.kind === 'start') return splitNext(startNode);
+    const n = list.find(x => x.id === c.nodeId);
+    if (!n) return [];
+    if (c.kind === 'next') return splitNext(n.next);
+    if (c.kind === 'condT') return splitNext(n.nextTrue || '');
+    if (c.kind === 'condF') return splitNext(n.nextFalse || '');
+    if (c.kind === 'btn') return splitNext(n.buttons[c.idx]?.next || '');
+    if (c.kind === 'row') return splitNext(n.rows[c.idx]?.next || '');
+    return [];
+  };
+
+  // Rewrite one output's target list on the node it belongs to.
+  const setTargets = (c: ConnectFrom, fn: (v: string) => string) => {
+    if (c.kind === 'start') { setStartNode(v => fn(v)); return; }
+    setNodes(prev => prev.map(n => {
+      if (n.id !== c.nodeId) return n;
+      if (c.kind === 'next') return { ...n, next: fn(n.next) };
+      if (c.kind === 'condT') return { ...n, nextTrue: fn(n.nextTrue || '') };
+      if (c.kind === 'condF') return { ...n, nextFalse: fn(n.nextFalse || '') };
+      if (c.kind === 'btn') return { ...n, buttons: n.buttons.map((b, i) => i === c.idx ? { ...b, next: fn(b.next) } : b) };
+      if (c.kind === 'row') return { ...n, rows: n.rows.map((r, i) => i === c.idx ? { ...r, next: fn(r.next) } : r) };
+      return n;
+    }));
+  };
+
+  // Connect: click (or drag from) an output port, then click anywhere on the target card.
+  // Connecting is add-only; a line is removed by clicking the line itself.
   const applyConnection = (targetId: string) => {
     dragArmRef.current = false;
     if (!connectFrom) return;
-    if (connectFrom.kind === 'start') { setStartNode(targetId); setConnectFrom(null); toast.success('Connected'); return; }
-    if (targetId === connectFrom.nodeId) { setConnectFrom(null); return; }
-    let removed = false;
-    setNodes(prev => prev.map(n => {
-      if (n.id !== connectFrom.nodeId) return n;
-      if (connectFrom.kind === 'next') { removed = splitNext(n.next).includes(targetId); return { ...n, next: toggleNext(n.next, targetId) }; }
-      if (connectFrom.kind === 'condT') { removed = splitNext(n.nextTrue).includes(targetId); return { ...n, nextTrue: toggleNext(n.nextTrue, targetId) }; }
-      if (connectFrom.kind === 'condF') { removed = splitNext(n.nextFalse).includes(targetId); return { ...n, nextFalse: toggleNext(n.nextFalse, targetId) }; }
-      if (connectFrom.kind === 'btn') { removed = splitNext(n.buttons[connectFrom.idx]?.next || '').includes(targetId); return { ...n, buttons: n.buttons.map((b, i) => i === connectFrom.idx ? { ...b, next: toggleNext(b.next, targetId) } : b) }; }
-      if (connectFrom.kind === 'row') {
-        removed = splitNext(n.rows[connectFrom.idx]?.next || '').includes(targetId);
-        return { ...n, rows: n.rows.map((r, i) => i === connectFrom.idx && connectFrom.kind === 'row' ? { ...r, next: toggleNext(r.next, targetId) } : r) };
-      }
-      return n;
-    }));
+    const from = connectFrom;
     setConnectFrom(null);
-    toast.success(removed ? 'Connection removed' : 'Connected');
+    if (from.kind !== 'start' && targetId === from.nodeId) { toast.error('A card cannot connect to itself'); return; }
+    if (targetsOf(from).includes(targetId)) { toast('Already connected — click the line to remove it', { icon: 'ℹ️' }); return; }
+    if (from.kind === 'start') setStartNode(targetId);
+    else setTargets(from, v => addNext(v, targetId));
+    toast.success('Connected');
+  };
+
+  const removeConnection = (from: ConnectFrom, targetId: string) => {
+    if (from.kind === 'start') setStartNode('');
+    else setTargets(from, v => dropNext(v, targetId));
+    toast.success('Connection removed');
   };
 
   const outPortKey = (c: ConnectFrom) =>
@@ -587,20 +675,24 @@ export default function BotFlowBuilderPage() {
   };
 
   // Build edges (each output can connect to multiple targets)
-  const canvasW = Math.max(3000, startPos.x + 400, ...nodes.map(n => n.x + 400));
-  const canvasH = Math.max(2000, startPos.y + 400, ...nodes.map(n => n.y + 400));
-  const edges: { from: string; to: string }[] = [];
-  const pushEdges = (from: string, next: string) => splitNext(next).forEach(t => edges.push({ from, to: `in:${t}` }));
-  if (startNode) edges.push({ from: 'out:start', to: `in:${startNode}` });
+  const edges: { from: string; to: string; src: ConnectFrom; target: string }[] = [];
+  const pushEdges = (src: ConnectFrom, next: string) => splitNext(next).forEach(t => edges.push({ from: outPortKey(src), to: `in:${t}`, src, target: t }));
+  if (startNode) pushEdges({ kind: 'start' }, startNode);
   nodes.forEach(n => {
-    pushEdges(`out:${n.id}:next`, n.next);
-    if (n.type === 'condition' || n.type === 'biz_hours' || n.type === 'ab_split' || n.type === 'api_call') { pushEdges(`out:${n.id}:condT`, n.nextTrue || ''); pushEdges(`out:${n.id}:condF`, n.nextFalse || ''); }
+    pushEdges({ kind: 'next', nodeId: n.id }, n.next);
+    if (n.type === 'condition' || n.type === 'biz_hours' || n.type === 'ab_split' || n.type === 'api_call') { pushEdges({ kind: 'condT', nodeId: n.id }, n.nextTrue || ''); pushEdges({ kind: 'condF', nodeId: n.id }, n.nextFalse || ''); }
     if (n.type === 'interactive') {
-      if (n.mode === 'buttons') n.buttons.forEach((b, i) => { if (b.title) pushEdges(`out:${n.id}:btn:${i}`, b.next); });
-      else if (n.mode === 'list') n.rows.forEach((r, i) => { if (r.title) pushEdges(`out:${n.id}:row:${i}`, r.next); });
+      if (n.mode === 'buttons') n.buttons.forEach((b, i) => { if (b.title) pushEdges({ kind: 'btn', nodeId: n.id, idx: i }, b.next); });
+      else if (n.mode === 'list') n.rows.forEach((r, i) => { if (r.title) pushEdges({ kind: 'row', nodeId: n.id, idx: i }, r.next); });
     }
-    if (n.type === 'template') n.buttons.forEach((b, i) => { if (b.title) pushEdges(`out:${n.id}:btn:${i}`, b.next); });
+    if (n.type === 'template') n.buttons.forEach((b, i) => { if (b.title) pushEdges({ kind: 'btn', nodeId: n.id, idx: i }, b.next); });
   });
+
+  // Canvas grows with the flow — there is no cap on how many cards fit.
+  const canvasW = Math.max(3000, startPos.x + 700, ...nodes.map(n => n.x + 700));
+  const canvasH = Math.max(2000, startPos.y + 700, ...nodes.map(n => n.y + 700));
+  const armedTargets = connectFrom ? targetsOf(connectFrom) : [];
+  const canTarget = (nodeId: string) => !!connectFrom && (connectFrom.kind === 'start' || connectFrom.nodeId !== nodeId);
 
   const outCount = (c: ConnectFrom) => {
     if (c.kind === 'start') return startNode ? 1 : 0;
@@ -620,13 +712,19 @@ export default function BotFlowBuilderPage() {
       <span className="relative inline-flex shrink-0">
         <button
           data-port={outPortKey(c)}
-          onMouseDown={(e) => { e.stopPropagation(); if (!isConnecting(c)) { dragArmRef.current = true; setConnectFrom(c); } }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            // Armed and pressing a port on another card: that card is the target.
+            if (connectFrom && c.kind !== 'start' && canTarget(c.nodeId)) { applyConnection(c.nodeId); return; }
+            if (!isConnecting(c)) { dragArmRef.current = true; setConnectFrom(c); }
+          }}
+          onMouseUp={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             if (dragArmRef.current) { dragArmRef.current = false; return; }
             setConnectFrom(isConnecting(c) ? null : c);
           }}
-          title="Click (or drag) from here, then click anywhere on the card you want to connect to. Click a connected card again to remove that connection. One button can connect to multiple cards."
+          title="Click here, then click the card you want to connect to (or drag the line onto it). One button can connect to multiple cards. Click a line to remove it."
           className={`w-4 h-4 rounded-full border-2 shrink-0 transition ${isConnecting(c) ? 'bg-amber-400 border-amber-500 animate-pulse' : 'bg-emerald-500 border-emerald-600 hover:scale-125'}`}
         />
         {count > 1 && <span className="absolute -top-2 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-bold flex items-center justify-center pointer-events-none">{count}</span>}
@@ -637,11 +735,31 @@ export default function BotFlowBuilderPage() {
   const InPort = ({ nodeId }: { nodeId: string }) => (
     <button
       data-port={`in:${nodeId}`}
-      onClick={(e) => { e.stopPropagation(); if (connectFrom) applyConnection(nodeId); }}
-      className={`absolute -left-2 top-4 w-4 h-4 rounded-full border-2 ${connectFrom ? 'bg-amber-300 border-amber-500 animate-pulse cursor-pointer scale-125' : 'bg-gray-300 border-gray-400'}`}
-      title={connectFrom ? 'Click to connect here' : 'Input'}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className={`absolute -left-2 top-4 w-4 h-4 rounded-full border-2 ${canTarget(nodeId) ? 'bg-amber-300 border-amber-500 animate-pulse cursor-pointer scale-125' : 'bg-gray-300 border-gray-400'}`}
+      title={canTarget(nodeId) ? 'Click to connect here' : 'Input'}
     />
   );
+
+  const generateWebhookKey = async () => {
+    if (hasKey && !confirm('Generate a new key? The old trigger URL stops working immediately.')) return;
+    setGenKey(true);
+    try {
+      const r = await botFlowApi.update(id, { generateWebhookKey: true });
+      setTriggerUrl(r.data.webhookTriggerUrl || null);
+      setHasKey(true);
+      toast.success('New webhook key generated — copy the URL now');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Could not generate a key');
+    }
+    setGenKey(false);
+  };
+  const copyTriggerUrl = async () => {
+    if (!triggerUrl) return;
+    try { await navigator.clipboard.writeText(triggerUrl); toast.success('Copied'); } catch { toast.error('Copy failed — select the URL and copy it manually'); }
+  };
 
   if (!flow) return <div className="p-8 text-center text-gray-400">Loading...</div>;
 
@@ -656,7 +774,7 @@ export default function BotFlowBuilderPage() {
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{isActive ? 'Active' : 'Draft'}</span>
             {runs > 0 && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">{runs} runs</span>}
           </div>
-          <p className="text-[11px] text-gray-400">{connectFrom ? 'Now click the card you want to connect to (Esc to cancel)' : <>{nodes.length} step{nodes.length === 1 ? '' : 's'} • click the green ●, then click the card you want to connect to</>}</p>
+          <p className="text-[11px] text-gray-400">{connectFrom ? 'Now click the card you want to connect to (Esc to cancel)' : <>{nodes.length} step{nodes.length === 1 ? '' : 's'} • {edges.length} connection{edges.length === 1 ? '' : 's'} • click a green ●, then click the target card</>}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span className="text-[11px] text-gray-400 min-w-[84px] text-right flex items-center justify-end gap-1">
@@ -667,11 +785,7 @@ export default function BotFlowBuilderPage() {
             {addMenu && (
               <div className="absolute right-0 top-11 z-30 bg-white border rounded-lg shadow-lg py-1 w-64 max-h-[60vh] overflow-y-auto">
                 {NODE_TYPES.map(t => (
-                  <button key={t.type} onClick={() => {
-                    const c = canvasRef.current;
-                    setEditing(newNode(t.type, (c?.scrollLeft || 0) + 340 + (nodes.length % 3) * 40, (c?.scrollTop || 0) + 80 + (nodes.length % 4) * 60));
-                    setAddMenu(false);
-                  }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 text-left">{t.icon} {t.label}</button>
+                  <button key={t.type} onClick={() => { addNode(t.type); setAddMenu(false); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 text-left">{t.icon} {t.label}</button>
                 ))}
               </div>
             )}
@@ -687,6 +801,24 @@ export default function BotFlowBuilderPage() {
           <p>This flow is a <span className="font-semibold">draft</span> — customers will not receive it until you press <span className="font-semibold">Activate</span>. Changes are saved automatically while you edit.</p>
         </div>
       )}
+
+      <div className="bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm flex flex-wrap items-center gap-3">
+        <span className="font-medium text-gray-700">Webhook trigger</span>
+        {triggerUrl ? (
+          <>
+            <code className="flex-1 min-w-0 truncate bg-gray-50 border rounded px-2 py-1 text-xs select-all">{triggerUrl}</code>
+            <Button type="button" size="sm" variant="outline" onClick={copyTriggerUrl}>Copy</Button>
+          </>
+        ) : (
+          <span className="flex-1 min-w-0 text-xs text-gray-500">
+            {hasKey
+              ? 'Secured with a key (hidden). Callers send {"phone":"91XXXXXXXXXX"} to the trigger URL with ?key=...; generate a new key if you lost it.'
+              : 'Keyless (legacy) — generate a key to secure it.'}
+          </span>
+        )}
+        <Button type="button" size="sm" variant="outline" loading={genKey} onClick={generateWebhookKey}>Generate new key</Button>
+        {triggerUrl && <span className="w-full text-xs text-amber-600">Copy now — shown once; generating again replaces the old key.</span>}
+      </div>
 
       <div className="flex gap-3 items-start">
         <aside className="w-64 shrink-0 flex flex-col bg-white border border-gray-200 rounded-xl overflow-hidden" style={{ height: 'calc(100vh - 210px)' }}>
@@ -738,7 +870,18 @@ export default function BotFlowBuilderPage() {
         </aside>
 
       <div className="relative flex-1 min-w-0">
-      <div ref={canvasRef} onClick={() => { setConnectFrom(null); setCardMenu(null); }}
+      <div ref={canvasRef}
+        onClick={() => {
+          // A drag from a port that ended on empty canvas keeps the port armed; a plain click cancels.
+          if (dragArmRef.current) { dragArmRef.current = false; return; }
+          setConnectFrom(null); setCardMenu(null);
+        }}
+        onMouseMove={e => {
+          if (!connectFrom) return;
+          const c = canvasRef.current; if (!c) return;
+          const r = c.getBoundingClientRect();
+          setMousePos({ x: (e.clientX - r.left + c.scrollLeft) / zoom, y: (e.clientY - r.top + c.scrollTop) / zoom });
+        }}
         onDragOver={e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); }}
         onDrop={onCanvasDrop}
         className="relative w-full bg-white border border-gray-200 rounded-xl overflow-auto"
@@ -750,9 +893,24 @@ export default function BotFlowBuilderPage() {
               const a = ports[e.from]; const b = ports[e.to];
               if (!a || !b) return null;
               const dx = Math.max(50, Math.abs(b.x - a.x) / 2);
-              return <path key={i} d={`M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`}
-                stroke="#15803d" strokeWidth="2.5" fill="none" />;
+              const d = `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;
+              const lit = !!connectFrom && e.from === outPortKey(connectFrom);
+              return (
+                <g key={i} className="group">
+                  <path d={d} stroke={lit ? '#f59e0b' : '#15803d'} strokeWidth={lit ? 3.5 : 2.5} fill="none" className="group-hover:stroke-red-500 group-hover:[stroke-width:4]" />
+                  <path d={d} stroke="transparent" strokeWidth="14" fill="none" style={{ pointerEvents: connectFrom ? 'none' : 'stroke', cursor: 'pointer' }}
+                    onMouseDown={ev => ev.stopPropagation()}
+                    onClick={ev => { ev.stopPropagation(); removeConnection(e.src, e.target); }}>
+                    <title>Click to remove this connection</title>
+                  </path>
+                </g>
+              );
             })}
+            {connectFrom && mousePos && ports[outPortKey(connectFrom)] && (() => {
+              const a = ports[outPortKey(connectFrom)];
+              const dx = Math.max(50, Math.abs(mousePos.x - a.x) / 2);
+              return <path d={`M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${mousePos.x - dx} ${mousePos.y}, ${mousePos.x} ${mousePos.y}`} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="6 5" fill="none" />;
+            })()}
           </svg>
 
           {/* Start node */}
@@ -775,9 +933,9 @@ export default function BotFlowBuilderPage() {
             const info = paletteInfo(n.type, n.type === 'action' ? n.actionType : undefined);
             const st = groupStyle(info.group);
             return (
-            <div key={n.id}
-              onMouseUp={() => { if (connectFrom && (connectFrom.kind === 'start' || connectFrom.nodeId !== n.id)) applyConnection(n.id); }}
-              className={`absolute bg-white rounded-xl shadow-sm hover:shadow-md w-64 select-none transition border ${connectFrom && (connectFrom.kind === 'start' || connectFrom.nodeId !== n.id) ? 'border-amber-400 ring-2 ring-amber-200 cursor-pointer' : 'border-gray-300'}`}
+            <div key={n.id} data-node={n.id}
+              onMouseUp={(e) => { if (canTarget(n.id)) { e.stopPropagation(); applyConnection(n.id); } }}
+              className={`absolute bg-white rounded-xl shadow-sm hover:shadow-md w-64 select-none transition border ${canTarget(n.id) ? (armedTargets.includes(n.id) ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-amber-400 ring-2 ring-amber-200 cursor-pointer hover:ring-4') : 'border-gray-300'}`}
               style={{ left: n.x, top: n.y }}>
               <InPort nodeId={n.id} />
               <div onMouseDown={(e) => onDragStart(e, n.id)} onDoubleClick={() => openEdit(n)}
@@ -904,11 +1062,18 @@ export default function BotFlowBuilderPage() {
         </div>
       </div>
 
+      {connectFrom && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-3 z-20 flex items-center gap-2 bg-amber-500 text-white text-xs font-semibold px-3 py-1.5 rounded-full shadow pointer-events-none">
+          <MousePointerClick className="w-3.5 h-3.5" /> Now click the card to connect to · Esc to cancel
+        </div>
+      )}
+
       {/* Canvas tools */}
       <div className="absolute left-3 bottom-4 z-20 flex flex-col bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
         <button type="button" title="Zoom in" onClick={() => setZoom(z => Math.min(1.5, Math.round((z + 0.1) * 10) / 10))} className="p-1.5 hover:bg-gray-50 text-gray-500"><ZoomIn className="w-4 h-4" /></button>
-        <button type="button" title="Zoom out" onClick={() => setZoom(z => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))} className="p-1.5 hover:bg-gray-50 text-gray-500 border-t border-gray-100"><ZoomOut className="w-4 h-4" /></button>
+        <button type="button" title="Zoom out" onClick={() => setZoom(z => Math.max(0.2, Math.round((z - 0.1) * 10) / 10))} className="p-1.5 hover:bg-gray-50 text-gray-500 border-t border-gray-100"><ZoomOut className="w-4 h-4" /></button>
         <button type="button" title="Reset zoom" onClick={() => setZoom(1)} className="p-1.5 hover:bg-gray-50 text-gray-500 border-t border-gray-100"><Maximize className="w-4 h-4" /></button>
+        <button type="button" title="Auto arrange cards" onClick={autoArrange} className="p-1.5 hover:bg-gray-50 text-gray-500 border-t border-gray-100"><GitBranch className="w-4 h-4" /></button>
         <button type="button" title={showGrid ? 'Hide grid' : 'Show grid'} onClick={() => setShowGrid(g => !g)} className={`p-1.5 hover:bg-gray-50 border-t border-gray-100 ${showGrid ? 'text-emerald-600' : 'text-gray-400'}`}><LayoutGrid className="w-4 h-4" /></button>
         <span className="px-1 py-1 text-[9px] font-bold text-gray-400 text-center border-t border-gray-100">{Math.round(zoom * 100)}%</span>
       </div>
@@ -1466,6 +1631,25 @@ export default function BotFlowBuilderPage() {
                   setEditing({ ...editing, templateName: e.target.value, templateLanguage: t?.language || 'en' });
                 }}
                 options={[{ value: '', label: 'Select approved template' }, ...templates.map(t => ({ value: t.name, label: t.name }))]} />
+            )}
+
+            {editing.type === 'template' && editing.templateName && templateVarCount(editing.templateName) > 0 && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700">Template variables</label>
+                <p className="text-xs text-gray-500 -mt-1">Value for each {'{{n}}'}. Use tokens: {'{name}'}, {'{phone}'}, or any Google Sheet / webhook column in lowercase with _ (e.g. &quot;Fee Amount&quot; &rarr; {'{fee_amount}'}). Blank = filled from contact fields by the template&apos;s variable name.</p>
+                {Array.from({ length: templateVarCount(editing.templateName) }, (_, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="text-xs font-mono text-gray-500 w-12">{`{{${i + 1}}}`}</span>
+                    <input value={editing.templateVars?.[i] || ''} placeholder={i === 0 ? '{student_name}' : i === 1 ? '{fee_amount}' : i === 2 ? '{due_date}' : '{status}'}
+                      onChange={e => {
+                        const vars = Array.from({ length: templateVarCount(editing.templateName) }, (_, k) => editing.templateVars?.[k] || '');
+                        vars[i] = e.target.value;
+                        setEditing({ ...editing, templateVars: vars });
+                      }}
+                      className="flex-1 text-sm px-3 py-1.5 border border-gray-200 rounded-lg font-mono" />
+                  </div>
+                ))}
+              </div>
             )}
 
             {editing.type === 'template' && (

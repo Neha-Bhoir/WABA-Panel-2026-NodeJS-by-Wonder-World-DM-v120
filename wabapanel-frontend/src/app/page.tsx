@@ -13,7 +13,7 @@ async function getSiteTheme(): Promise<SiteThemeData | null> {
 
 async function getSiteContent(): Promise<any | null> {
   const [c, s] = await Promise.all([publicJson('/public/site-content'), publicJson('/public/site-settings')]);
-  const bizName = s?.data?.business?.name || 'KKHS Media';
+  const bizName = s?.data?.business?.name || '';
   return buildSiteContent(c && c.success ? c.data : null, bizName);
 }
 

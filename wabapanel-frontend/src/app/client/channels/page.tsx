@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { MessageSquare, Camera, Users as FbIcon, CheckCircle, XCircle, ExternalLink, Send, Mail, QrCode, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { MessageSquare, Camera, Users as FbIcon, CheckCircle, XCircle, ExternalLink, Send, Mail, QrCode, ShieldAlert, ShieldCheck, Copy, Unplug } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { workspaceApi, waqrApi, tgPersonalApi } from '@/lib/api';
@@ -25,6 +25,8 @@ export default function ChannelsPage() {
   const [metaChat, setMetaChat] = useState({ pageId: '', pageAccessToken: '', igAccountId: '', fbEnabled: false, igEnabled: false });
   const [telegram, setTelegram] = useState({ botToken: '', botUsername: '', enabled: false });
   const [emailCh, setEmailCh] = useState({ enabled: false, imapHost: '', imapPort: 993, smtpHost: '', smtpPort: 587, user: '', pass: '', fromName: '' });
+  const [webhookCfg, setWebhookCfg] = useState<{ webhookUrl: string; webhookVerifyToken: string }>({ webhookUrl: '', webhookVerifyToken: '' });
+  const [disconnecting, setDisconnecting] = useState('');
   const [emailStatus, setEmailStatus] = useState<{ lastPolledAt?: string; lastError?: string }>({});
   const [emailSyncing, setEmailSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -41,7 +43,7 @@ export default function ChannelsPage() {
   const [fbCfg, setFbCfg] = useState<{ appId?: string; configId?: string; oneClick?: boolean; connected?: boolean; pageName?: string } | null>(null);
   const [fbBusy, setFbBusy] = useState(false);
   const [fbPages, setFbPages] = useState<{ id: string; name: string }[]>([]);
-  const [fbCode, setFbCode] = useState('');
+  const [fbCode, setFbCode] = useState<{ code?: string; accessToken?: string }>({});
   const [igCfg, setIgCfg] = useState<{ appId?: string; configId?: string; oneClick?: boolean; needsAppId?: boolean; connected?: boolean; igAccountId?: string; profile?: { username?: string } | null } | null>(null);
   const [igBusy, setIgBusy] = useState(false);
   const [metaDiag, setMetaDiag] = useState<MetaDiagnosis | null>(null);
@@ -90,10 +92,13 @@ export default function ChannelsPage() {
     api.get('/facebook-connect/instagram/config')
       .then(r => setIgCfg(r.data.data))
       .catch(() => {});
+    workspaceApi.getWhatsAppSignupConfig(currentWorkspace._id)
+      .then(r => setWebhookCfg({ webhookUrl: r.data.data?.webhookUrl || '', webhookVerifyToken: r.data.data?.webhookVerifyToken || '' }))
+      .catch(() => {});
   }, [currentWorkspace]);
 
   type FbWindow = Window & {
-    FB?: { init: (o: Record<string, unknown>) => void; login: (cb: (r: { authResponse?: { code?: string } }) => void, o: Record<string, unknown>) => void };
+    FB?: { init: (o: Record<string, unknown>) => void; login: (cb: (r: { authResponse?: { code?: string; accessToken?: string } }) => void, o: Record<string, unknown>) => void };
     fbAsyncInit?: () => void;
   };
 
@@ -106,14 +111,14 @@ export default function ChannelsPage() {
     s.async = true; s.defer = true; document.body.appendChild(s);
   });
 
-  const submitFbCode = (code: string, pageId?: string) => {
+  const submitFbCode = (auth: { code?: string; accessToken?: string }, pageId?: string) => {
     setFbBusy(true);
     const redirectUri = window.location.origin + window.location.pathname;
-    api.post('/facebook-connect/one-click', pageId ? { code, pageId, redirectUri } : { code, redirectUri })
+    api.post('/facebook-connect/one-click', { ...auth, redirectUri, ...(pageId ? { pageId } : {}) })
       .then(r => {
         const d = r.data.data;
-        if (d?.needsPageChoice) { setFbPages(d.pages || []); setFbCode(code); toast('Select the Page you want to connect'); return; }
-        setFbPages([]); setFbCode('');
+        if (d?.needsPageChoice) { setFbPages(d.pages || []); setFbCode(auth); toast('Select the Page you want to connect'); return; }
+        setFbPages([]); setFbCode({});
         toast.success('Facebook Page connected');
         api.get('/facebook-connect/config').then(res => setFbCfg(res.data.data)).catch(() => {});
         if (d?.pageId) setMetaChat(m => ({ ...m, pageId: String(d.pageId), fbEnabled: true }));
@@ -168,13 +173,15 @@ export default function ChannelsPage() {
     setFbBusy(true);
     try {
       await loadFbSdk(fbCfg.appId);
-      const opts: Record<string, unknown> = { response_type: 'code', override_default_response_type: true };
-      if (fbCfg.configId) opts.config_id = fbCfg.configId;
-      else opts.scope = 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement';
+      // code flow needs a Facebook Login for Business config_id; without one use the token flow
+      const opts: Record<string, unknown> = fbCfg.configId
+        ? { response_type: 'code', override_default_response_type: true, config_id: fbCfg.configId }
+        : { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement' };
       (window as FbWindow).FB!.login((resp) => {
         const code = resp?.authResponse?.code;
-        if (!code) { setFbBusy(false); toast.error('Facebook login cancelled'); return; }
-        submitFbCode(code);
+        const accessToken = resp?.authResponse?.accessToken;
+        if (!code && !accessToken) { setFbBusy(false); toast.error('Facebook login cancelled'); return; }
+        submitFbCode(code ? { code } : { accessToken });
       }, opts);
     } catch { setFbBusy(false); toast.error('Facebook SDK failed to load'); }
   };
@@ -184,14 +191,15 @@ export default function ChannelsPage() {
     setIgBusy(true);
     try {
       await loadFbSdk(igCfg.appId);
-      const opts: Record<string, unknown> = { response_type: 'code', override_default_response_type: true };
-      if (igCfg.configId) opts.config_id = igCfg.configId;
-      else opts.scope = 'pages_show_list,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_messages';
+      const opts: Record<string, unknown> = igCfg.configId
+        ? { response_type: 'code', override_default_response_type: true, config_id: igCfg.configId }
+        : { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_messages' };
       (window as FbWindow).FB!.login((resp) => {
         const code = resp?.authResponse?.code;
-        if (!code) { setIgBusy(false); toast.error('Facebook login cancelled'); return; }
+        const accessToken = resp?.authResponse?.accessToken;
+        if (!code && !accessToken) { setIgBusy(false); toast.error('Facebook login cancelled'); return; }
         const redirectUri = window.location.origin + window.location.pathname;
-        api.post('/facebook-connect/instagram/one-click', { code, redirectUri })
+        api.post('/facebook-connect/instagram/one-click', code ? { code, redirectUri } : { accessToken, redirectUri })
           .then(r => {
             const d = r.data.data;
             toast.success('Instagram connected');
@@ -285,6 +293,99 @@ export default function ChannelsPage() {
     setEmailSyncing(false);
   };
 
+  const copyText = (v: string) => { navigator.clipboard.writeText(v); toast.success('Copied!'); };
+
+  const saveChannels = async (patch: { metaChat?: typeof metaChat; telegram?: typeof telegram; emailChannel?: typeof emailCh }) => {
+    if (!currentWorkspace) return;
+    await workspaceApi.update(currentWorkspace._id, { metaChat, telegram, emailChannel: emailCh, ...patch });
+  };
+
+  const disconnectWa = async () => {
+    if (!currentWorkspace || !confirm('Disconnect WhatsApp Business API from this workspace?')) return;
+    setDisconnecting('wa');
+    try { await workspaceApi.updateWhatsApp(currentWorkspace._id, { isConnected: false, connectionMethod: '' }); setWaConnected(false); setWaPhone(''); toast.success('WhatsApp disconnected'); } catch { toast.error('Failed'); }
+    setDisconnecting('');
+  };
+
+  const disconnectFb = async () => {
+    if (!confirm('Disconnect Facebook Messenger? The Page ID and token will be removed. Instagram DM uses the same token, so it will be disconnected too.')) return;
+    setDisconnecting('fb');
+    const next = { pageId: '', pageAccessToken: '', igAccountId: '', fbEnabled: false, igEnabled: false };
+    try {
+      await saveChannels({ metaChat: next });
+      setMetaChat(next);
+      setFbCfg(c => (c ? { ...c, connected: false, pageName: '' } : c));
+      setIgCfg(c => (c ? { ...c, connected: false, igAccountId: '', profile: null } : c));
+      toast.success('Facebook Messenger disconnected');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Failed');
+    }
+    setDisconnecting('');
+  };
+
+  const disconnectIg = async () => {
+    if (!confirm('Disconnect Instagram DM from this workspace?')) return;
+    setDisconnecting('ig');
+    const next = { ...metaChat, igAccountId: '', igEnabled: false };
+    try {
+      await saveChannels({ metaChat: next });
+      setMetaChat(next);
+      setIgCfg(c => (c ? { ...c, connected: false, igAccountId: '', profile: null } : c));
+      toast.success('Instagram disconnected');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Failed');
+    }
+    setDisconnecting('');
+  };
+
+  const disconnectTelegram = async () => {
+    if (!confirm('Disconnect this Telegram bot? The bot token will be removed.')) return;
+    setDisconnecting('tg');
+    const next = { botToken: '', botUsername: '', enabled: false };
+    try { await saveChannels({ telegram: next }); setTelegram(next); toast.success('Telegram bot disconnected'); } catch { toast.error('Failed'); }
+    setDisconnecting('');
+  };
+
+  const disconnectEmail = async () => {
+    if (!confirm('Disconnect the Email Inbox? IMAP/SMTP credentials will be removed.')) return;
+    setDisconnecting('email');
+    const next = { enabled: false, imapHost: '', imapPort: 993, smtpHost: '', smtpPort: 587, user: '', pass: '', fromName: '' };
+    try { await saveChannels({ emailChannel: next }); setEmailCh(next); setEmailStatus({}); toast.success('Email inbox disconnected'); } catch { toast.error('Failed'); }
+    setDisconnecting('');
+  };
+
+  const metaConnected = !!(metaChat.pageId && metaChat.pageAccessToken);
+
+  const MetaWebhookBox = ({ object, fields }: { object: string; fields: string }) => (
+    <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+      <p className="text-xs font-semibold text-indigo-900">Webhook for manual setup (Meta App Dashboard → Webhooks → {object})</p>
+      <p className="text-[11px] text-indigo-800">Only needed if you connect with your own Meta app. After you Save here, the panel subscribes your Page to these fields automatically — no manual &quot;Subscribe&quot; click needed.</p>
+      <div className="p-2.5 bg-white border border-indigo-200 rounded-lg">
+        <p className="text-[11px] text-indigo-600 font-medium mb-0.5">Callback URL</p>
+        <div className="flex items-center gap-2">
+          <p className="font-mono text-xs text-gray-900 break-all">{webhookCfg.webhookUrl || '-'}</p>
+          <button type="button" onClick={() => copyText(webhookCfg.webhookUrl)} className="shrink-0 p-1.5 bg-indigo-100 hover:bg-indigo-200 rounded transition-colors" aria-label="Copy callback URL"><Copy className="w-3.5 h-3.5 text-indigo-600" /></button>
+        </div>
+      </div>
+      <div className="p-2.5 bg-white border border-indigo-200 rounded-lg">
+        <p className="text-[11px] text-indigo-600 font-medium mb-0.5">Verify Token</p>
+        <div className="flex items-center gap-2">
+          <p className="font-mono text-xs text-gray-900 break-all">{webhookCfg.webhookVerifyToken || '-'}</p>
+          <button type="button" onClick={() => copyText(webhookCfg.webhookVerifyToken)} className="shrink-0 p-1.5 bg-indigo-100 hover:bg-indigo-200 rounded transition-colors" aria-label="Copy verify token"><Copy className="w-3.5 h-3.5 text-indigo-600" /></button>
+        </div>
+      </div>
+      <div className="p-2.5 bg-white border border-indigo-200 rounded-lg">
+        <p className="text-[11px] text-indigo-600 font-medium mb-0.5">Fields (auto-subscribed on Save)</p>
+        <div className="flex items-center gap-2">
+          <p className="font-mono text-xs text-gray-900 break-all">{fields}</p>
+          <button type="button" onClick={() => copyText(fields)} className="shrink-0 p-1.5 bg-indigo-100 hover:bg-indigo-200 rounded transition-colors" aria-label="Copy fields"><Copy className="w-3.5 h-3.5 text-indigo-600" /></button>
+        </div>
+      </div>
+    </div>
+  );
+
   const handleSave = async () => {
     if (!currentWorkspace) return;
     setSaving(true);
@@ -323,6 +424,7 @@ export default function ChannelsPage() {
             {waConnected ? <span className="flex items-center gap-1 text-xs text-emerald-600"><CheckCircle className="w-4 h-4" /> Connected</span>
               : <span className="flex items-center gap-1 text-xs text-red-500"><XCircle className="w-4 h-4" /> Not connected</span>}
             <Link href="/client/whatsapp" className="text-sm text-emerald-600 hover:underline flex items-center gap-1">Configure <ExternalLink className="w-3 h-3" /></Link>
+            {waConnected && <Button size="sm" variant="outline" loading={disconnecting === 'wa'} onClick={disconnectWa}><Unplug className="w-3.5 h-3.5" /> Disconnect</Button>}
           </div>
         </div>
         <ChannelDiagnose channel="whatsapp" />
@@ -436,10 +538,13 @@ export default function ChannelsPage() {
               <p className="text-xs text-gray-500">Page messages go straight to your Facebook Inbox</p>
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-            <input type="checkbox" checked={metaChat.fbEnabled} onChange={(e) => setMetaChat({ ...metaChat, fbEnabled: e.target.checked })} className="w-4 h-4 accent-blue-600" />
-            Enable
-          </label>
+          <div className="flex items-center gap-3">
+            {metaConnected && <Button size="sm" variant="outline" loading={disconnecting === 'fb'} onClick={disconnectFb}><Unplug className="w-3.5 h-3.5" /> Disconnect</Button>}
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input type="checkbox" checked={metaChat.fbEnabled} onChange={(e) => setMetaChat({ ...metaChat, fbEnabled: e.target.checked })} className="w-4 h-4 accent-blue-600" />
+              Enable
+            </label>
+          </div>
         </div>
         {fbCfg?.oneClick && (
           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-2">
@@ -476,6 +581,7 @@ export default function ChannelsPage() {
             <li>Make sure the <code className="bg-white px-1 rounded">pages_messaging</code> permission is enabled (added automatically by Messenger setup).</li>
           </ol>
         </div>
+        <MetaWebhookBox object="Page" fields="messages, messaging_postbacks, message_reads, message_reactions, messaging_handovers" />
       </div>
 
       {/* Instagram */}
@@ -488,10 +594,13 @@ export default function ChannelsPage() {
               <p className="text-xs text-gray-500">Instagram direct messages in your Inbox (uses the same Page token)</p>
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-            <input type="checkbox" checked={metaChat.igEnabled} onChange={(e) => setMetaChat({ ...metaChat, igEnabled: e.target.checked })} className="w-4 h-4 accent-pink-600" />
-            Enable
-          </label>
+          <div className="flex items-center gap-3">
+            {(metaChat.igEnabled || metaChat.igAccountId) && <Button size="sm" variant="outline" loading={disconnecting === 'ig'} onClick={disconnectIg}><Unplug className="w-3.5 h-3.5" /> Disconnect</Button>}
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input type="checkbox" checked={metaChat.igEnabled} onChange={(e) => setMetaChat({ ...metaChat, igEnabled: e.target.checked })} className="w-4 h-4 accent-pink-600" />
+              Enable
+            </label>
+          </div>
         </div>
         {igCfg?.oneClick && (
           <div className="rounded-lg border border-pink-200 bg-pink-50 p-3 space-y-2">
@@ -521,6 +630,7 @@ export default function ChannelsPage() {
             <li>No separate token needed — the Page Access Token above is reused. Just make sure the <code className="bg-white px-1 rounded">instagram_manage_messages</code> permission is enabled.</li>
           </ol>
         </div>
+        <MetaWebhookBox object="Instagram" fields="messages, messaging_postbacks, messaging_referral, message_reactions, comments, live_comments, mentions" />
       </div>
 
       {/* Meta troubleshooting: why Messenger / Instagram messages are not arriving */}
@@ -554,10 +664,13 @@ export default function ChannelsPage() {
               <p className="text-xs text-gray-500">{telegram.botUsername ? `Connected as @${telegram.botUsername}` : 'Receive and reply to Telegram messages in your Inbox'}</p>
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-            <input type="checkbox" checked={telegram.enabled} onChange={(e) => setTelegram({ ...telegram, enabled: e.target.checked })} className="w-4 h-4 accent-sky-600" />
-            Enable
-          </label>
+          <div className="flex items-center gap-3">
+            {telegram.botToken && <Button size="sm" variant="outline" loading={disconnecting === 'tg'} onClick={disconnectTelegram}><Unplug className="w-3.5 h-3.5" /> Disconnect</Button>}
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input type="checkbox" checked={telegram.enabled} onChange={(e) => setTelegram({ ...telegram, enabled: e.target.checked })} className="w-4 h-4 accent-sky-600" />
+              Enable
+            </label>
+          </div>
         </div>
         <Input label="Bot Token" type="password" value={telegram.botToken} onChange={(e) => setTelegram({ ...telegram, botToken: e.target.value })} placeholder="123456789:AAF..." />
         <div className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1">
@@ -675,10 +788,13 @@ export default function ChannelsPage() {
               <p className="text-xs text-gray-500">Emails sent to your support address appear in your Inbox and replies are sent from it</p>
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-            <input type="checkbox" checked={emailCh.enabled} onChange={(e) => setEmailCh({ ...emailCh, enabled: e.target.checked })} className="w-4 h-4 accent-orange-600" />
-            Enable
-          </label>
+          <div className="flex items-center gap-3">
+            {(emailCh.user || emailCh.imapHost) && <Button size="sm" variant="outline" loading={disconnecting === 'email'} onClick={disconnectEmail}><Unplug className="w-3.5 h-3.5" /> Disconnect</Button>}
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input type="checkbox" checked={emailCh.enabled} onChange={(e) => setEmailCh({ ...emailCh, enabled: e.target.checked })} className="w-4 h-4 accent-orange-600" />
+              Enable
+            </label>
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Input label="IMAP Host (incoming)" value={emailCh.imapHost} onChange={(e) => setEmailCh({ ...emailCh, imapHost: e.target.value })} placeholder="imap.gmail.com" />

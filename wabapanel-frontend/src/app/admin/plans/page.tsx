@@ -13,10 +13,11 @@ import toast from 'react-hot-toast';
 
 const DEFAULT_FEATURES = { restApi: false, whatsappWebhook: false, autoReplies: true, analytics: true, prioritySupport: false };
 
-const LIMIT_DEFAULT = (f: string) => (f === 'whatsappNumbers' ? -1 : 10);
+const LIMIT_DEFAULT = (f: string) => (f === 'whatsappNumbers' || f === 'aiTokens' ? -1 : 10);
+const LIMIT_LABEL: Record<string, string> = { aiTokens: 'AI tokens / month (admin key)' };
 
 const LIMIT_FIELDS = [
-  'contacts', 'templateBots', 'messageBots', 'campaigns', 'aiPrompts', 'agents', 'whatsappNumbers',
+  'contacts', 'templateBots', 'messageBots', 'campaigns', 'aiPrompts', 'aiTokens', 'agents', 'whatsappNumbers',
   'conversations', 'teams', 'botFlows', 'customFields', 'tags', 'whatsappForms',
   'aiCallingAgents', 'appointmentBookings', 'facebookAdsCampaigns', 'kanbanFunnels', 'segments',
 ];
@@ -196,7 +197,7 @@ export default function PlansPage() {
             <h4 className="text-sm font-semibold text-gray-700 mb-3">Usage Limits (-1 = unlimited)</h4>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {LIMIT_FIELDS.map(field => (
-                <Input key={field} label={field.replace(/([A-Z])/g, ' $1').trim()} type="number" value={String(form.limits[field] ?? LIMIT_DEFAULT(field))}
+                <Input key={field} label={LIMIT_LABEL[field] || field.replace(/([A-Z])/g, ' $1').trim()} type="number" value={String(form.limits[field] ?? LIMIT_DEFAULT(field))}
                   onChange={(e) => setForm({ ...form, limits: { ...form.limits, [field]: parseInt(e.target.value) } })} />
               ))}
             </div>

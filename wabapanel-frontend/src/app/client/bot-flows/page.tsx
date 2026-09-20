@@ -14,6 +14,7 @@ import { botFlowApi, tagApi, crmApi, formApi, trackedLinkApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import PlanLimitBadge from '@/components/ui/PlanLimitBadge';
 import { usePlanAllowance } from '@/lib/usePlanAllowance';
+import useKkhsTheme from '@/lib/useKkhsTheme';
 import toast from 'react-hot-toast';
 
 interface FlowNode { id: string; name?: string; type?: string; text?: string }
@@ -43,7 +44,32 @@ const EVENT_OPTIONS = [
   { value: 'dnp', label: 'Call marked Did-Not-Pick / no answer' },
   { value: 'order_placed', label: 'Order / cart sent from the catalog' },
   { value: 'webhook', label: 'External webhook (call a URL from any app / Zapier)' },
+  { value: 'google_sheet', label: 'Google Sheet — new row added (fees / leads sheet)' },
 ];
+
+const appsScript = (url: string) => `// WabaPanel: nayi row aane par flow start karo (Extensions → Apps Script → paste → Save → Run setup once)
+const WEBHOOK_URL = '${url}';
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('onSheetChange').forSpreadsheet(SpreadsheetApp.getActive()).onChange().create();
+  PropertiesService.getScriptProperties().setProperty('lastRow', String(SpreadsheetApp.getActive().getSheets()[0].getLastRow()));
+}
+function onSheetChange(e) {
+  const sheet = SpreadsheetApp.getActive().getSheets()[0]; // first tab
+  const props = PropertiesService.getScriptProperties();
+  const last = Number(props.getProperty('lastRow') || 1);
+  const now = sheet.getLastRow();
+  if (now <= last) { props.setProperty('lastRow', String(now)); return; }
+  const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+  const rows = sheet.getRange(last + 1, 1, now - last, sheet.getLastColumn()).getDisplayValues();
+  rows.forEach((row, i) => {
+    const body = { row: last + 1 + i };
+    header.forEach((h, c) => { if (h) body[h] = row[c]; });
+    if (!row.join('').trim()) return;
+    UrlFetchApp.fetch(WEBHOOK_URL, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+  });
+  props.setProperty('lastRow', String(now));
+}`;
 
 const emptyForm = {
   name: '', keywords: '', matchType: 'exact', eventTrigger: '', eventValue: '',
@@ -76,6 +102,37 @@ export default function BotFlowsPage() {
   useEffect(() => { setSiteHost(window.location.hostname.replace(/^www\./, '')); }, []);
   const webhookUrl = (flowId: string) =>
     `${(process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '')}/ext/webhook/${currentWorkspace?._id || ''}/${flowId}`;
+  // SEC-15: a flow's trigger URL carries its key (?key=...). The server returns it only once
+  // (create / import / "Generate key"), so hand it to the builder and show it here once.
+  const [keyUrl, setKeyUrl] = useState<{ id: string; url: string } | null>(null);
+  const [genKey, setGenKey] = useState(false);
+  const triggerUrlFor = (flowId: string) => (keyUrl && keyUrl.id === flowId ? keyUrl.url : webhookUrl(flowId));
+  const rememberTriggerUrl = (res: { data: { data: { _id: string }; webhookTriggerUrl?: string } }) => {
+    try { if (res.data.webhookTriggerUrl) sessionStorage.setItem(`bfTriggerUrl:${res.data.data._id}`, res.data.webhookTriggerUrl); } catch { /* ignore */ }
+  };
+  const generateModalKey = async (flowId: string) => {
+    if (!confirm('Generate a new key for this flow? Any old trigger URL / Apps Script stops working immediately.')) return;
+    setGenKey(true);
+    try {
+      const r = await botFlowApi.update(flowId, { generateWebhookKey: true });
+      if (r.data.webhookTriggerUrl) setKeyUrl({ id: flowId, url: r.data.webhookTriggerUrl });
+      toast.success('New key generated — copy the URL / script now');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      toast.error(e.response?.data?.message || 'Could not generate a key');
+    }
+    setGenKey(false);
+  };
+  const keyNote = (flowId: string) => (
+    <div className="flex flex-wrap items-center gap-2 mt-2">
+      <p className="flex-1 min-w-0 text-xs text-gray-600">
+        {keyUrl && keyUrl.id === flowId
+          ? 'This URL includes the flow key — copy it now, it is shown only once.'
+          : 'New flows are secured with a key: callers must add ?key=... to this URL. The full URL is shown once (after you create the flow or generate a new key). Older flows without a key keep working until you generate one.'}
+      </p>
+      <Button type="button" size="sm" variant="outline" loading={genKey} onClick={() => generateModalKey(flowId)}>Generate key</Button>
+    </div>
+  );
 
   const load = () => {
     botFlowApi.list().then(r => setFlows(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
@@ -111,6 +168,7 @@ export default function BotFlowsPage() {
       } else {
         const res = await botFlowApi.create(payload);
         toast.success('Flow created — opening builder');
+        rememberTriggerUrl(res);
         router.push(`/client/bot-flows/${res.data.data._id}`);
         return;
       }
@@ -134,6 +192,7 @@ export default function BotFlowsPage() {
     try {
       const res = await botFlowApi.generate(aiForm);
       toast.success('Flow generated — opening builder');
+      rememberTriggerUrl(res);
       router.push(`/client/bot-flows/${res.data.data._id}`);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
@@ -160,6 +219,7 @@ export default function BotFlowsPage() {
       const parsed = JSON.parse(await file.text());
       const res = await botFlowApi.import(parsed);
       toast.success('Flow imported as Inactive \u2014 review it, then turn it Active');
+      rememberTriggerUrl(res);
       router.push(`/client/bot-flows/${res.data.data._id}`);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
@@ -172,6 +232,7 @@ export default function BotFlowsPage() {
     try { await botFlowApi.delete(id); toast.success('Deleted'); load(); } catch { toast.error('Failed'); }
   };
 
+  const kkhs = useKkhsTheme();
   const columns = [
     { key: 'name', title: 'Title', render: (f: BotFlow) => (
       <span className="font-medium text-sm">{f.name}{!allowance.isAllowed(f._id) && <PlanLimitBadge />}</span>
@@ -236,7 +297,25 @@ export default function BotFlowsPage() {
         </div>
       </div>
 
+      {kkhs && !loading && flows.length > 0 ? (
+        <div className="kf-grid">
+          {flows.map((f) => (
+            <div key={f._id} className="kf-card" data-active={f.isActive ? '1' : '0'}>
+              <div className="kf-top">
+                <span className="kf-ch">WhatsApp</span>
+                <span className="kf-dot" title={f.isActive ? 'Active' : 'Inactive'} />
+                {columns[4].render(f)}
+              </div>
+              <h4>{columns[0].render(f)}</h4>
+              {columns[1].render(f)}
+              <div className="kf-meta"><span>{(f.nodes || []).length} replies</span><span>{f.runs || 0} runs</span></div>
+              <div className="kf-acts">{columns[5].render(f)}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
       <Table columns={columns} data={flows} loading={loading} emptyText="No bot flows yet — create one to get started" onBulkDelete={async (ids) => { await Promise.all(ids.map((id) => botFlowApi.delete(id).catch(() => null))); load(); }} />
+      )}
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editId ? 'Edit Bot Flow' : 'Add New Bot Flow'}>
         <div className="space-y-4">
@@ -293,17 +372,41 @@ export default function BotFlowsPage() {
               <p className="text-xs text-amber-600">Scheduled and date-based flows reach customers outside the 24-hour window only through an approved template card.</p>
             </div>
           )}
+          {form.eventTrigger === 'google_sheet' && (
+            <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-2">
+              <p className="text-xs font-medium text-green-700">Google Sheet setup {editId ? '' : '(save the flow first, then open it again)'}</p>
+              {editId ? (
+                <>
+                  <ol className="text-xs text-gray-600 list-decimal pl-4 space-y-0.5">
+                    <li>Sheet ki first row headers rakho — ek column <strong>Phone</strong> zaroor (baaki jaise Student Name, Fee Amount, Due Date, Status).</li>
+                    <li>Sheet me <strong>Extensions &rarr; Apps Script</strong> kholo, sab hata kar neeche ka code paste karo, Save.</li>
+                    <li>Upar function me <strong>setup</strong> chun kar &#9654; Run karo — permission allow karo (ek baar).</li>
+                    <li>Bas — ab har nayi row par ye flow us Phone par start hoga. Template card me {'{{1}}'}..{'{{4}}'} = {'{student_name}'} {'{fee_amount}'} {'{due_date}'} {'{status}'} (column name lowercase, space &rarr; _).</li>
+                  </ol>
+                  <div className="flex items-center gap-2">
+                    <textarea readOnly rows={6} value={appsScript(triggerUrlFor(editId))} className="flex-1 px-3 py-2 border rounded-lg text-[11px] bg-white text-gray-700 font-mono" />
+                    <button type="button" onClick={() => { navigator.clipboard.writeText(appsScript(triggerUrlFor(editId))); toast.success('Script copied!'); }}
+                      className="px-3 py-2 rounded-lg bg-green-100 text-green-700 hover:bg-green-200"><Copy className="w-4 h-4" /></button>
+                  </div>
+                  {keyNote(editId)}
+                </>
+              ) : (
+                <p className="text-xs text-gray-600">Save the flow, open it again and the ready Apps Script (with your webhook URL) will appear here.</p>
+              )}
+            </div>
+          )}
           {form.eventTrigger === 'webhook' && (
             <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
               <p className="text-xs font-medium text-blue-700 mb-1">Webhook URL {editId ? '' : '(available after you save the flow)'}</p>
               {editId ? (
                 <>
                   <div className="flex items-center gap-2">
-                    <input readOnly value={webhookUrl(editId)} className="flex-1 px-3 py-2 border rounded-lg text-xs bg-white text-gray-700 font-mono" />
-                    <button type="button" onClick={() => { navigator.clipboard.writeText(webhookUrl(editId)); toast.success('Copied!'); }}
+                    <input readOnly value={triggerUrlFor(editId)} className="flex-1 px-3 py-2 border rounded-lg text-xs bg-white text-gray-700 font-mono" />
+                    <button type="button" onClick={() => { navigator.clipboard.writeText(triggerUrlFor(editId)); toast.success('Copied!'); }}
                       className="px-3 py-2 rounded-lg bg-blue-100 text-blue-600 hover:bg-blue-200"><Copy className="w-4 h-4" /></button>
                   </div>
                   <p className="text-xs text-gray-500 mt-2 font-mono break-all">POST body: {'{ "phone": "919876543210", "data": { "name": "Ramesh" } }'}</p>
+                  {keyNote(editId)}
                 </>
               ) : (
                 <p className="text-xs text-gray-600">Save the flow, open it again and the URL to call from Zapier / Make / your own app will appear here.</p>

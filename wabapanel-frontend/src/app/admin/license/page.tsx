@@ -50,6 +50,7 @@ export default function LicensePage() {
   const brandName = brand.name || 'WabaPanel';
   const [status, setStatus] = useState<LicenseStatus | null>(null);
   const [addons, setAddons] = useState<Addon[]>([]);
+  const [addonsHidden, setAddonsHidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [licenseKey, setLicenseKey] = useState('');
   const [activating, setActivating] = useState(false);
@@ -60,7 +61,7 @@ export default function LicensePage() {
       const res = await apiCall('/status');
       if (res.success) setStatus(res.data);
       const ad = await apiCall('/addons');
-      if (ad.success) setAddons(ad.data || []);
+      if (ad.success) { setAddons(ad.data || []); setAddonsHidden(!!ad.hidden); }
     } catch { /* ignore */ }
     setLoading(false);
   };
@@ -204,7 +205,7 @@ export default function LicensePage() {
       </Card>
 
       {/* Addons from store */}
-      {status?.isActive && (
+      {status?.isActive && !addonsHidden && (
         <Card className="p-6">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-semibold flex items-center gap-2"><Puzzle className="w-5 h-5" /> Addons</h2>

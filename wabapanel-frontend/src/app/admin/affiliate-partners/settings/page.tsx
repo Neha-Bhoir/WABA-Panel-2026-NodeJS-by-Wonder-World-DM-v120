@@ -99,7 +99,7 @@ export default function AffiliateSettingsPage() {
         <Card className="border border-amber-200 bg-amber-50/60">
           <p className="text-sm text-amber-800 flex items-start gap-2">
             <Lock className="w-4 h-4 mt-0.5 shrink-0" />
-            Affiliate Partners is a premium add-on. Enable it for this domain in the KKHS Media store — until then the module cannot be switched on and all partner routes stay blocked. Existing affiliate data is kept safe.
+            Affiliate Partners is a premium add-on. Enable it for this domain by your panel provider — until then the module cannot be switched on and all partner routes stay blocked. Existing affiliate data is kept safe.
           </p>
         </Card>
       )}

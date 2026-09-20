@@ -59,8 +59,9 @@ const targetOptions = [
   { value: 'all', label: 'All contacts', desc: 'AI replies to messages from all customers' },
   { value: 'new_leads', label: 'New leads only (24h)', desc: 'Only new leads (first 24 hours)' },
   { value: 'unassigned', label: 'Unassigned chats', desc: 'Chats not assigned to any agent' },
-  { value: 'no_response', label: 'No response contacts', desc: 'Contacts with no reply sent yet' },
-  { value: 'off_hours', label: 'Off-hours only', desc: 'AI replies only outside business hours' },
+  // BOT-07: the backend does not evaluate these two targets; shown disabled so nobody relies on them
+  { value: 'no_response', label: 'No response contacts', desc: 'Contacts with no reply sent yet', unsupported: true },
+  { value: 'off_hours', label: 'Off-hours only', desc: 'AI replies only outside business hours', unsupported: true },
 ];
 
 const MODEL_OPTIONS: Record<string, string[]> = {
@@ -447,6 +448,14 @@ export default function AISettingsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {targetOptions.map(opt => {
                   const on = settings.targetingRules.targets?.some(t => t.type === opt.value) || false;
+                  if ('unsupported' in opt && opt.unsupported) {
+                    return (
+                      <div key={opt.value} title="Not supported yet — this option has no effect" className="p-3 rounded-lg border border-dashed border-gray-200 bg-gray-50 opacity-60 cursor-not-allowed">
+                        <p className="text-sm font-medium text-gray-500">{opt.label}</p>
+                        <p className="text-xs text-gray-400">Not supported yet — this option has no effect</p>
+                      </div>
+                    );
+                  }
                   return (
                     <label key={opt.value} className={`p-3 rounded-lg border cursor-pointer transition ${on ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 hover:bg-gray-50'}`}>
                       <input type="checkbox" className="hidden" checked={on} onChange={() => toggleTarget(opt.value)} />

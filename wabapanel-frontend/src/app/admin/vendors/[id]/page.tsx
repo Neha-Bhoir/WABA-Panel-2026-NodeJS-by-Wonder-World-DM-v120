@@ -19,7 +19,7 @@ interface VendorDetail {
   subscriptions: { _id: string; plan: { name: string; price: number; interval: string }; status: string; startDate: string; endDate: string | null }[];
   invoices: { _id: string; invoiceNumber: string; total: number; status: string; createdAt: string }[];
   walletTransactions: { _id: string; amount: number; type: string; description: string; createdAt: string }[];
-  recentMessages: { _id: string; body: string; type: string; createdAt: string }[];
+  recentMessages: { _id: string; text?: string; body?: string; media?: { caption?: string }; template?: { name?: string }; type: string; createdAt: string }[];
 }
 
 export default function VendorDetailPage() {
@@ -40,9 +40,11 @@ export default function VendorDetailPage() {
     if (!data) return;
     try {
       const res = await adminApi.loginAsVendor(data.vendor._id);
-      const { token, user } = res.data.data;
-      window.open(`/auth/login?token=${token}&name=${encodeURIComponent(user.name)}`, '_blank');
+      const { token } = res.data.data;
+      // ADM-14: one-time storage key instead of a token in the URL (same tab).
+      localStorage.setItem('impersonateToken', token);
       toast.success('Logged in as ' + data.vendor.name);
+      window.location.assign('/auth/login?impersonate=1');
     } catch { toast.error('Failed'); }
   };
 
@@ -142,7 +144,7 @@ export default function VendorDetailPage() {
             <div className="space-y-2">
               {data.recentMessages.map(m => (
                 <div key={m._id} className="p-3 bg-gray-50 rounded-lg text-sm">
-                  <p className="text-gray-700 line-clamp-2">{m.body || `[${m.type}]`}</p>
+                  <p className="text-gray-700 line-clamp-2">{m.text || m.media?.caption || m.template?.name || m.body || `[${m.type}]`}</p>
                   <p className="text-xs text-gray-400 mt-1">{new Date(m.createdAt).toLocaleString()}</p>
                 </div>
               ))}

@@ -38,7 +38,9 @@ export default function TestimonialsPage() {
         </div>
         <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setEditItem(null); setForm({ name: '', role: '', company: '', text: '', rating: 5, avatar: '' }); setShowModal(true); }}>Add Testimonial</Button>
       </div>
-      {loading ? <div className="text-center py-8 text-gray-400">Loading...</div> : (
+      {loading ? <div className="text-center py-8 text-gray-400">Loading...</div> : testimonials.length === 0 ? (
+        <div className="text-center py-10 text-gray-400 text-sm">No testimonials yet — click &quot;Add Testimonial&quot; to add the first one.</div>
+      ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {testimonials.map(t => (
             <Card key={t._id}>

@@ -10,7 +10,9 @@ import { StatCard } from '@/components/ui/Card';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import { adminApi } from '@/lib/api';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import useKkhsTheme from '@/lib/useKkhsTheme';
+import KkhsAdminOps, { KkhsAdminOpsData } from '@/components/kkhs/KkhsAdminOps';
+import type * as RechartsModule from 'recharts'; // PERF-16: recharts is loaded on demand below
 
 const COLORS = ['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
 
@@ -83,8 +85,14 @@ export default function AdminDashboard() {
     todayRevenue: { total: number; count: number };
     userGrowthChart: Array<{ _id: string; count: number }>;
     pendingActions?: { manualPayments: number; openTickets: number; newInquiries: number };
+    ops?: KkhsAdminOpsData | null;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const kkhs = useKkhsTheme();
+  // PERF-16: load the chart library in its own chunk, after the page shell (same pattern as client dashboard)
+  const [rc, setRc] = useState<typeof RechartsModule | null>(null);
+  useEffect(() => { import('recharts').then((mod) => setRc(mod)).catch(() => {}); }, []);
+  const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } = rc || ({} as typeof RechartsModule);
 
   useEffect(() => {
     adminApi.getDashboard().then(r => {
@@ -119,6 +127,23 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6">
+      {kkhs ? (
+        <KkhsAdminOps
+          ops={d?.ops}
+          totalVendors={d?.users?.total || 0}
+          activeVendors={d?.users?.active || 0}
+          revenue={d?.revenue || 0}
+          todayRevenue={d?.todayRevenue?.total || 0}
+          msgToday={d?.platform?.msgToday || 0}
+          workspaces={d?.platform?.workspaces || 0}
+          walletTotal={d?.platform?.walletTotal || 0}
+          expiringSoon={(d?.expiringSoon || []).length}
+          expired={d?.expiredUsers || 0}
+          pendingManual={d?.pendingActions?.manualPayments || 0}
+          openTickets={d?.pendingActions?.openTickets || 0}
+          newInquiries={d?.pendingActions?.newInquiries || 0}
+        />
+      ) : (<>
       {/* Hero */}
       <div className="page-hero flex items-center justify-between">
         <div>
@@ -168,6 +193,7 @@ export default function AdminDashboard() {
           </div>
         );
       })()}
+      </>)}
 
       {/* Today at a Glance */}
       <SectionTitle icon={<Clock className="w-4 h-4 text-white" />} title="Today at a Glance" accent="bg-linear-to-br from-orange-400 to-amber-500" />
@@ -302,7 +328,7 @@ export default function AdminDashboard() {
         <Card className="lg:col-span-2">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Revenue Overview (Monthly)</h3>
           <div className="h-64">
-            {revenueByMonth.length > 0 ? (
+            {revenueByMonth.length > 0 ? (rc &&
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={revenueByMonth}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
@@ -321,7 +347,7 @@ export default function AdminDashboard() {
         <Card>
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Users by Plan</h3>
           <div className="h-64">
-            {usersByPlan.length > 0 ? (
+            {usersByPlan.length > 0 ? (rc &&
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie data={usersByPlan} dataKey="count" nameKey="plan" cx="50%" cy="50%" outerRadius={80} label>
@@ -341,7 +367,7 @@ export default function AdminDashboard() {
         <Card>
           <h3 className="text-lg font-semibold text-gray-900 mb-4">User Growth (30 days)</h3>
           <div className="h-56">
-            {growthData.length > 0 ? (
+            {growthData.length > 0 ? (rc &&
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={growthData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />

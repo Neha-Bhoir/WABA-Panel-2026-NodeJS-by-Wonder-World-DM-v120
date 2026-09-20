@@ -10,12 +10,14 @@ import {
   Receipt, Settings, Kanban, CalendarCheck, ChevronDown, ChevronRight,
   Menu, X, LogOut, Database, FileDown, MessageCircle, ImageIcon, Wrench, BookOpen,
   Megaphone, Wallet, Palette, Brain, Plug, Sparkles, PiggyBank, Shield,
-  Search, Puzzle, LifeBuoy, QrCode, History, PhoneCall, ArrowRightLeft, Globe,
+  Search, Puzzle, LifeBuoy, QrCode, History, PhoneCall, ArrowRightLeft, Globe, Bot,
 } from 'lucide-react';
 import { FaWhatsapp, FaInstagram, FaFacebook, FaTelegram, FaEnvelope } from 'react-icons/fa';
 import { useAuthStore } from '@/stores/authStore';
 import api from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
+import useKkhsTheme from '@/lib/useKkhsTheme';
+import { usePins, PinStar, KkhsBrandbar, KkhsPinned } from '@/components/kkhs/KkhsNav';
 
 // Map sidebar item href → feature key for lock checking
 const FEATURE_KEY_MAP: Record<string, string> = {
@@ -84,7 +86,7 @@ interface NavItem {
   children?: { label: string; href: string; icon: React.ReactNode }[];
 }
 
-const navItems: NavItem[] = [
+export const navItems: NavItem[] = [
   { label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" />, href: '/client/dashboard' },
   { label: 'Analytics', icon: <BarChart3 className="w-5 h-5" />, href: '/client/analytics' },
   {
@@ -206,6 +208,7 @@ const navItems: NavItem[] = [
   { label: 'CTWA Ads', icon: <Megaphone className="w-5 h-5" />, href: '/client/ctwa-ads' },
   { label: 'Lead Source & QR', icon: <QrCode className="w-5 h-5" />, href: '/client/tracked-links' },
   { label: 'Instagram Auto DM', icon: <FaInstagram className="w-5 h-5 text-pink-600" />, href: '/client/instagram-auto-dm' },
+  { label: 'AI Assistant', icon: <Bot className="w-5 h-5 text-emerald-600" />, href: '/client/ai-assistant' },
   { label: 'API & Developers', icon: <Plug className="w-5 h-5" />, href: '/client/api-docs' },
   { label: 'Support', icon: <LifeBuoy className="w-5 h-5" />, href: '/client/support' },
   { label: 'User Guide', icon: <BookOpen className="w-5 h-5" />, href: '/client/user-guide' },
@@ -235,6 +238,7 @@ const ADMIN_FEATURE_MAP: Record<string, string> = {
   '/client/response-resources': 'responseResources',
   '/client/media-library': 'mediaLibrary',
   '/client/instagram-auto-dm': 'igAutoDm',
+  '/client/ai-assistant': 'aiAssistant',
   '/client/chat-appearance': 'chatAppearance',
   '/client/audit-log': 'auditLog',
   '/client/templates': 'templates',
@@ -412,9 +416,30 @@ export default function ClientSidebar() {
   };
 
   const brand = useBranding();
+  const kkhs = useKkhsTheme();
+  const { pins, toggle: togglePin, isPinned } = usePins('client');
+  const [kkhsHref, setKkhsHref] = useState<string | null>(null);
+  useEffect(() => {
+    if (!kkhs || !pathname) { setKkhsHref(null); return; }
+    const sync = () => setKkhsHref(pathname + window.location.search);
+    sync();
+    const sec = channelNav.find(s => (s.children || []).some(c => c.href.split('?')[0] === pathname));
+    if (sec) setExpandedSections(prev => prev.includes(sec.label) ? prev : [sec.label]);
+    // query-string changes (e.g. ?channel=) don't change pathname, so poll lightly
+    const iv = window.setInterval(sync, 400);
+    return () => window.clearInterval(iv);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kkhs, pathname]);
+  const flatNav = channelNav.flatMap(s => s.href
+    ? [{ label: t(s.label), href: s.href, icon: s.icon }]
+    : (s.children || []).map(c => ({ label: t(c.label), href: c.href, icon: c.icon })));
+  const { currentWorkspace } = useAuthStore();
 
   const sidebar = (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full" data-kkhs-side="client">
+      {kkhs ? (
+        <KkhsBrandbar logo={brand.logo} name={brand.name} sub={currentWorkspace?.name || user?.email || ''} />
+      ) : (
       <div className="px-4 py-4 border-b border-gray-200">
         <div className="relative flex items-center justify-center min-h-[3rem]">
           <div className="flex items-center justify-center gap-2 min-w-0">
@@ -422,8 +447,9 @@ export default function ClientSidebar() {
           </div>
         </div>
       </div>
+      )}
 
-      <div className="px-3 pt-3">
+      <div className="px-3 pt-3" data-kkhs-navsrch>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -438,35 +464,46 @@ export default function ClientSidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto py-2">
+      {kkhs && !q && (
+        <KkhsPinned items={flatNav} pins={pins} pathname={kkhsHref ?? pathname} onToggle={togglePin} onNavigate={() => setMobileOpen(false)} />
+      )}
+
+      <nav className="flex-1 overflow-y-auto py-2" data-kkhs-nav>
         {filteredNav.map((section) => (
-          <div key={section.label} className="mb-1">
+          <div key={section.label} className="mb-1" data-kkhs-grp={(q || expandedSections.includes(section.label)) ? 'open' : ''}>
             {section.href ? (
               <Link
                 href={section.href}
                 onClick={() => setMobileOpen(false)}
+                data-kkhs-ghead={pathname === section.href ? 'on' : ''}
                 className={`flex items-center gap-2 w-[calc(100%-16px)] mx-2 px-3 py-2 text-base font-bold tracking-wide rounded-xl transition-colors ${
                   pathname === section.href
                     ? 'text-emerald-600 bg-emerald-50'
                     : 'text-gray-900 hover:bg-gray-100/70'
                 }`}
               >
-                {section.icon} {t(section.label)}
+                {section.icon} <span className="flex-1 min-w-0 truncate">{t(section.label)}</span>
+                {kkhs && <PinStar pinned={isPinned(section.href)} onToggle={() => togglePin(section.href!)} />}
               </Link>
             ) : (
               <>
                 <button
                   onClick={() => toggleSection(section.label)}
+                  data-kkhs-ghead=""
                   className="flex items-center justify-between w-[calc(100%-16px)] mx-2 px-3 py-2 text-base font-bold text-gray-900 tracking-wide hover:bg-gray-100/70 rounded-xl transition-colors"
                 >
                   <span className="flex items-center gap-2">{section.icon} {t(section.label)}</span>
-                  {expandedSections.includes(section.label) ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                  {expandedSections.includes(section.label) ? <ChevronDown className="w-3 h-3" data-kkhs-cv /> : <ChevronRight className="w-3 h-3" data-kkhs-cv />}
                 </button>
-                {(q ? true : expandedSections.includes(section.label)) && section.children?.map((item) => (
+                {(q ? true : expandedSections.includes(section.label)) && (
+                <div data-kkhs-gkids>
+                {section.children?.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
+                    data-kkhs-ni={(pathname === item.href || (kkhsHref !== null && kkhsHref === item.href)) ? 'on' : ''}
+                    data-kkhs-ch={kkhs ? (item.href.match(/channel=([a-z_]+)/)?.[1] || undefined) : undefined}
                     className={`flex items-center gap-3 pl-3 pr-4 py-1.5 mr-2 text-[13px] font-bold border-l-2 ml-5 rounded-r-xl transition-colors ${
                       pathname === item.href
                         ? 'text-emerald-600 bg-emerald-50 border-l-emerald-600 shadow-sm shadow-emerald-600/5'
@@ -476,12 +513,15 @@ export default function ClientSidebar() {
                     {item.icon}
                     <span className="flex-1">{t(item.label)}</span>
                     {unreadForHref(item.href) > 0 && (
-                      <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
+                      <span data-kkhs-bg className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
                         {unreadForHref(item.href) > 99 ? '99+' : unreadForHref(item.href)}
                       </span>
                     )}
+                    {kkhs && <PinStar pinned={isPinned(item.href)} onToggle={() => togglePin(item.href)} />}
                   </Link>
                 ))}
+                </div>
+                )}
               </>
             )}
           </div>
@@ -495,7 +535,7 @@ export default function ClientSidebar() {
           </button>
         </div>
       )}
-      <div className="px-4 py-3 border-t border-gray-200">
+      <div className="px-4 py-3 border-t border-gray-200" data-kkhs-userfoot>
         <div className="flex items-center gap-3">
           <Link href="/client/settings" className="flex items-center gap-3 flex-1 min-w-0 rounded-lg -m-1 p-1 hover:bg-gray-50" title="My Profile">
             <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 text-sm font-semibold">
@@ -527,7 +567,7 @@ export default function ClientSidebar() {
         <div className="lg:hidden fixed inset-0 bg-black/50 z-40" onClick={() => setMobileOpen(false)} />
       )}
 
-      <aside className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-gray-100 shadow-[1px_0_8px_rgba(0,0,0,0.03)] transform transition-transform duration-200 ease-in-out ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+      <aside data-kkhs-aside="client" className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-gray-100 shadow-[1px_0_8px_rgba(0,0,0,0.03)] transform transition-transform duration-200 ease-in-out ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
         {sidebar}
       </aside>
     </>

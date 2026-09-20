@@ -97,11 +97,12 @@ export default function VendorsPage() {
   const handleLoginAs = async (vendor: Vendor) => {
     try {
       const res = await adminApi.loginAsVendor(vendor._id);
-      const { token, user } = res.data.data;
-      // Open vendor's client panel in new tab with token
-      const url = `/auth/login?token=${token}&name=${encodeURIComponent(user.name)}`;
-      window.open(url, '_blank');
+      const { token } = res.data.data;
+      // ADM-14: hand the token over in a one-time storage key (never in the URL); same tab,
+      // the login page keeps the admin token as adminToken for switching back.
+      localStorage.setItem('impersonateToken', token);
       toast.success(`Logged in as ${vendor.name}`);
+      window.location.assign('/auth/login?impersonate=1');
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
       toast.error(error.response?.data?.message || 'Failed to login as vendor');

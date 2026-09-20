@@ -311,7 +311,7 @@ export default function SmartBroadcastPage() {
           <div className="flex justify-end mb-3">
             <Button onClick={openCreate} disabled={!acknowledged}><Plus className="w-4 h-4 mr-1" /> New Utility Template</Button>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+          <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-gray-500">
                 <tr><th className="p-3">Name</th><th className="p-3">Variables</th><th className="p-3">Header</th><th className="p-3">Status</th><th className="p-3">Reason</th><th className="p-3"></th></tr>
@@ -475,7 +475,7 @@ export default function SmartBroadcastPage() {
       )}
 
       {tab === 'reports' && (
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-gray-500">
               <tr><th className="p-3">Campaign</th><th className="p-3">Template</th><th className="p-3">Status</th><th className="p-3">Recipients</th><th className="p-3">Sent</th><th className="p-3">Delivered</th><th className="p-3">Read</th><th className="p-3">Failed</th><th className="p-3">Date</th><th className="p-3"></th></tr>

@@ -32,7 +32,7 @@ export default function WalletPage() {
   const [customerFilter, setCustomerFilter] = useState('all');
 
   useEffect(() => {
-    Promise.all([adminApi.getWalletLedger(), adminApi.getMetaPricing(), adminApi.getSettings(), adminApi.getVendors({})])
+    Promise.all([adminApi.getWalletLedger(), adminApi.getMetaPricing(), adminApi.getSettings(), adminApi.getVendors({ limit: 1000 })])
       .then(([wRes, pRes, sRes, vRes]) => {
         setLedger(wRes.data.data || []); setPricing(pRes.data.data || []);
         const w = sRes.data?.data?.wallet;
@@ -58,7 +58,7 @@ export default function WalletPage() {
       setShowAdjust(false);
       setAdjustForm({ userId: '', amount: '', type: 'credit', description: '' });
       adminApi.getWalletLedger().then(r => setLedger(r.data.data || []));
-      adminApi.getVendors({}).then(r => setVendors(r.data.data || []));
+      adminApi.getVendors({ limit: 1000 }).then(r => setVendors(r.data.data || []));
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
       toast.error(error.response?.data?.message || 'Failed');

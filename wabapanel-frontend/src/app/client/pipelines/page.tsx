@@ -17,6 +17,9 @@ const dealContactName = (d: Deal) =>
   d.contactName || (typeof d.contact === 'object' && d.contact ? d.contact.name : '') || '';
 const dealContactPhone = (d: Deal) =>
   d.contactPhone || (typeof d.contact === 'object' && d.contact ? (d.contact.phone || '') : '') || '';
+// CON-22: resolve a deal's stage (name from the panel, or stage id from API v1) to the stage name
+const stageNameOf = (stages: { name: string; id?: string }[], v: string) =>
+  (stages.find(s => s.name === v) || stages.find(s => s.id === v))?.name;
 
 export default function PipelinesPage() {
   useCurrency();
@@ -38,8 +41,14 @@ export default function PipelinesPage() {
 
   const groupDeals = useCallback((pipeline: Pipeline, allDeals: Deal[]) => {
     const grouped: Record<string, Deal[]> = {};
-    (pipeline.stages || []).forEach(s => { grouped[s.name] = []; });
-    allDeals.forEach((d: Deal) => { if (grouped[d.stage]) grouped[d.stage].push(d); else grouped[d.stage] = [d]; });
+    const stages = pipeline.stages || [];
+    stages.forEach(s => { grouped[s.name] = []; });
+    // CON-22: a deal's stage can be the stage name (panel) or the stage id (API v1); a deal whose stage
+    // no longer exists is shown in the first stage, so no deal vanishes from the board.
+    allDeals.forEach((d: Deal) => {
+      const key = stageNameOf(stages, d.stage) || stages[0]?.name || d.stage;
+      (grouped[key] = grouped[key] || []).push(d);
+    });
     return grouped;
   }, []);
 
@@ -131,7 +140,7 @@ export default function PipelinesPage() {
     setDealForm({
       title: deal.title || '',
       value: String(deal.value ?? ''),
-      stage: deal.stage,
+      stage: stageNameOf(selectedPipeline?.stages || [], deal.stage) || deal.stage,
       contactName: dealContactName(deal),
       contactPhone: dealContactPhone(deal),
     });
@@ -263,7 +272,7 @@ export default function PipelinesPage() {
       )}
 
       {selectedPipeline ? (
-        <div className="flex gap-4 overflow-x-auto pb-4">
+        <div data-kkhs-kb className="flex gap-4 overflow-x-auto pb-4">
           {(selectedPipeline.stages || []).map((stage, idx) => {
             const isOver = dragOverStage === stage.name;
             return (
@@ -279,6 +288,7 @@ export default function PipelinesPage() {
                   setDragDealId(null);
                   if (dealId && from) moveDeal(dealId, from, stage.name);
                 }}
+                data-kkhs-kcol={idx % stageColors.length}
                 className={`min-w-[280px] rounded-xl border-2 ${stageColors[idx % stageColors.length]} p-4 transition-shadow ${isOver ? 'ring-2 ring-emerald-400 shadow-md' : ''}`}
               >
                 <div className="flex items-center justify-between mb-1">
@@ -297,10 +307,11 @@ export default function PipelinesPage() {
                         setDragDealId(deal._id);
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData('text/plain', deal._id);
-                        e.dataTransfer.setData('from-stage', deal.stage);
+                        e.dataTransfer.setData('from-stage', stage.name);
                       }}
                       onDragEnd={() => { setDragDealId(null); setDragOverStage(null); }}
                       onClick={() => openEditDeal(deal)}
+                      data-kkhs-kc
                       className={`bg-white rounded-lg p-3 shadow-sm border cursor-move hover:shadow ${selectedDeals.has(deal._id) ? 'border-red-400 ring-1 ring-red-300' : 'border-gray-100 hover:border-emerald-300'} ${dragDealId === deal._id ? 'opacity-50' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-2">

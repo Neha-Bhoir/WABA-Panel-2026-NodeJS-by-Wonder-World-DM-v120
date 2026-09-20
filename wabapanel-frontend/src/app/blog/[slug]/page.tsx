@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
+import { SiteSettingsContext } from '@/components/SiteContentProvider';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { MessageSquare, ArrowLeft, Calendar } from 'lucide-react';
@@ -10,11 +11,12 @@ const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 export default function BlogPostPage() {
   const { slug } = useParams();
   const [post, setPost] = useState<any>(null);
-  const [biz, setBiz] = useState({ name: 'KKHS Media', logo: '' });
+  const initialSettings = useContext(SiteSettingsContext);
+  const [biz, setBiz] = useState({ name: initialSettings?.business?.name || '', logo: initialSettings?.branding?.logo || '' });
 
   useEffect(() => {
     fetch(`${API}/public/site-settings`).then(r => r.json()).then(d => {
-      if (d.success) setBiz({ name: d.data.business?.name || 'KKHS Media', logo: d.data.branding?.logo || '' });
+      if (d.success) setBiz({ name: d.data.business?.name || '', logo: d.data.branding?.logo || '' });
     }).catch(() => {});
     if (slug) fetch(`${API}/public/blog/${slug}`).then(r => r.json()).then(d => { if (d.success) setPost(d.data); }).catch(() => {});
   }, [slug]);

@@ -1,5 +1,7 @@
 "use client";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
+import useKkhsTheme from "@/lib/useKkhsTheme";
+import { KkhsCrumb, KkhsCmdk, KkhsThemeMenu } from "@/components/kkhs/KkhsTopbar";
 import { useCurrency, sym } from '@/lib/currency';
 import { Bell, Search, ChevronDown, Wallet, Building2, RefreshCw, X, Globe } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
@@ -7,6 +9,7 @@ import { useI18n, LANGUAGES } from "@/lib/i18n";
 import api from "@/lib/api";
 import PwaInstallButton from "@/components/PwaInstallButton";
 import ThemeToggle from "@/components/layout/ThemeToggle";
+import Link from "next/link";
 
 interface Notification { _id: string; action: string; resource: string; details: string; createdAt: string; user?: { name: string }; }
 
@@ -22,6 +25,7 @@ export default function Header({ isAdmin }: { isAdmin?: boolean } = {}) {
   const { lang, setLang } = useI18n();
   const [showLang, setShowLang] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
+  const kkhs = useKkhsTheme();
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -53,17 +57,28 @@ export default function Header({ isAdmin }: { isAdmin?: boolean } = {}) {
   };
 
   return (
-    <header className="h-16 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 sticky top-0 z-30 flex items-center justify-between px-4 lg:px-6">
+    <header data-kkhs-top className="h-16 bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 sticky top-0 z-30 flex items-center justify-between px-4 lg:px-6">
       <div className="flex items-center gap-4 flex-1">
+        {kkhs && <Suspense fallback={null}><KkhsCrumb isAdmin={isAdmin} /></Suspense>}
+        {kkhs && <KkhsCmdk isAdmin={isAdmin} />}
+        {!kkhs && (
         <div className="relative max-w-md w-full hidden md:block">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input type="text" autoComplete="off" placeholder="Search..." className="w-full pl-10 pr-4 py-2 rounded-full border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 dark:text-white text-sm transition-colors focus:bg-white dark:focus:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
         </div>
+        )}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3" data-kkhs-top-actions>
         <PwaInstallButton />
-        <ThemeToggle />
-        {!isAdmin && user?.role !== "super_admin" && user?.role !== "admin" && (
+        {kkhs && !isAdmin && user?.role !== "super_admin" && user?.role !== "admin" && user?.role !== "agent" && (
+          <Link href="/client/billing" data-kkhs-topwallet className="hidden sm:flex">
+            <Wallet className="w-4 h-4" />
+            <span>{sym()}{Number(user?.walletBalance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <b>Top up</b>
+          </Link>
+        )}
+        {kkhs ? <KkhsThemeMenu /> : <ThemeToggle />}
+        {!kkhs && !isAdmin && user?.role !== "super_admin" && user?.role !== "admin" && (
           <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/30 ring-1 ring-inset ring-emerald-600/10 rounded-full">
             <Wallet className="w-4 h-4 text-emerald-600" />
             <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{sym()}{Number(user?.walletBalance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -106,7 +121,7 @@ export default function Header({ isAdmin }: { isAdmin?: boolean } = {}) {
         )}
         {/* Notification Center */}
         <div className="relative" ref={notifRef}>
-          <button onClick={() => { setShowNotif(!showNotif); if (!showNotif) loadNotifs(); }} className="relative p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+          <button data-kkhs-ib onClick={() => { setShowNotif(!showNotif); if (!showNotif) loadNotifs(); }} className="relative p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
             <Bell className="w-5 h-5" />
             {notifs.length > 0 && <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />}
           </button>
@@ -133,6 +148,9 @@ export default function Header({ isAdmin }: { isAdmin?: boolean } = {}) {
             </div>
           )}
         </div>
+        {kkhs && (
+          <div data-kkhs-av title={user?.name || ''}>{(user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}</div>
+        )}
       </div>
     </header>
   );

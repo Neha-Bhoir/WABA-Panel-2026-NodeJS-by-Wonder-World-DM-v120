@@ -6,6 +6,7 @@ import SiteTheme from '@/components/SiteTheme';
 import PwaProvider from '@/components/PwaProvider';
 import SiteContentProvider from '@/components/SiteContentProvider';
 import CustomCodeInjector from '@/components/CustomCodeInjector';
+import ThemeGate from '@/components/kkhs/ThemeGate';
 import { DEFAULT_THEME } from '@/lib/siteTheme';
 import { publicJson } from '@/lib/serverSite';
 import './globals.css';
@@ -171,6 +172,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body className="antialiased">
+        <ThemeGate />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <script dangerouslySetInnerHTML={{ __html: `window.__BRAND__=${JSON.stringify(brand)};` }} />
@@ -180,7 +182,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <SeoHead />
         <SiteTheme initial={siteTheme} />
         <PwaProvider apiBase={API_BASE} />
-        <SiteContentProvider content={siteContent} bizName={bizName}>{children}</SiteContentProvider>
+        <SiteContentProvider content={siteContent} bizName={bizName} settings={settingsRes?.data || null}>{children}</SiteContentProvider>
         <CustomCodeInjector code={customCode} />
         <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
       </body>

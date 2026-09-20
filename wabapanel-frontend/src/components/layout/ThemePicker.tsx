@@ -27,7 +27,7 @@ const applyFont = (f: string | null) => {
     const href = "https://fonts.googleapis.com/css2?family=" + f.replace(/ /g, "+") + ":wght@400;500;600;700;800&display=swap";
     if (!link) { link = document.createElement("link"); link.id = id; link.rel = "stylesheet"; document.head.appendChild(link); }
     link.href = href;
-    root.style.setProperty("--app-font", " + f + ");
+    root.style.setProperty("--app-font", "'" + f + "'");
   } else { root.style.removeProperty("--app-font"); }
 };
 

@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { adminPartnersApi } from '@/lib/api';
+import useKkhsTheme from '@/lib/useKkhsTheme';
+import { usePins, PinStar, KkhsBrandbar, KkhsPinned } from '@/components/kkhs/KkhsNav';
 
 const FacebookIcon = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -27,7 +29,7 @@ interface NavItem {
   children?: { label: string; href: string; icon: React.ReactNode }[];
 }
 
-const navItems: NavItem[] = [
+export const navItems: NavItem[] = [
   { label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" />, href: '/admin/dashboard' },
   { label: 'Vendors', icon: <Store className="w-5 h-5" />, href: '/admin/vendors' },
   { label: 'Feature Controls', icon: <ToggleRight className="w-5 h-5" />, href: '/admin/features' },
@@ -74,14 +76,40 @@ const navItems: NavItem[] = [
   { label: 'User Guide', icon: <BookOpen className="w-5 h-5" />, href: '/admin/user-guide' },
 ];
 
+// Premium add-on: only rendered when the affiliate module is licensed for this panel.
+const affiliateNav: NavItem = {
+  label: 'Affiliate Partners',
+  icon: <Handshake className="w-5 h-5" />,
+  children: [
+    { label: 'Dashboard', href: '/admin/affiliate-partners/dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { label: 'Partners', href: '/admin/affiliate-partners/partners', icon: <Users className="w-4 h-4" /> },
+    { label: 'Referrals', href: '/admin/affiliate-partners/referrals', icon: <UserCheck className="w-4 h-4" /> },
+    { label: 'Commissions', href: '/admin/affiliate-partners/commissions', icon: <IndianRupee className="w-4 h-4" /> },
+    { label: 'Withdraw Requests', href: '/admin/affiliate-partners/withdraw-requests', icon: <Banknote className="w-4 h-4" /> },
+    { label: 'KYC', href: '/admin/affiliate-partners/kyc', icon: <ShieldCheck className="w-4 h-4" /> },
+    { label: 'Announcements', href: '/admin/affiliate-partners/announcements', icon: <Megaphone className="w-4 h-4" /> },
+    { label: 'Reports', href: '/admin/affiliate-partners/reports', icon: <BarChart3 className="w-4 h-4" /> },
+    { label: 'Settings', href: '/admin/affiliate-partners/settings', icon: <Settings className="w-4 h-4" /> },
+  ],
+};
+
 export default function AdminSidebar() {
   const pathname = usePathname();
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const { logout, user } = useAuthStore();
+  const [affiliateLicensed, setAffiliateLicensed] = useState(false);
 
-  const items = navItems;
+  useEffect(() => {
+    adminPartnersApi.module()
+      .then((r) => setAffiliateLicensed(!!r.data.data?.licensed))
+      .catch(() => setAffiliateLicensed(false));
+  }, []);
+
+  const items = affiliateLicensed
+    ? navItems.flatMap((item) => (item.label === 'Vendors' ? [item, affiliateNav] : [item]))
+    : navItems;
 
   const q = menuQuery.trim().toLowerCase();
   const filteredNav = !q
@@ -102,17 +130,26 @@ export default function AdminSidebar() {
   };
 
   const brand = useBranding();
+  const kkhs = useKkhsTheme();
+  const { pins, toggle: togglePin, isPinned } = usePins('admin');
+  const flatNav = filteredNav.flatMap(s => s.href
+    ? [{ label: s.label, href: s.href, icon: s.icon }]
+    : (s.children || []).map(c => ({ label: c.label, href: c.href, icon: c.icon })));
 
   const sidebar = (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full" data-kkhs-side="admin">
+      {kkhs ? (
+        <KkhsBrandbar logo={brand.logo} name={brand.name} sub={`${user?.role === 'super_admin' ? 'Super admin' : 'Admin'} · ${user?.name || ''}`} />
+      ) : (
       <div className="px-4 py-4 border-b border-gray-200">
         <div className="relative flex items-center justify-center min-h-[3rem]">
           <div className="flex items-center justify-center min-w-0">{brand.logo ? <img src={brand.logo} alt={brand.name} className="max-w-full w-auto h-auto max-h-12 object-contain mx-auto" /> : <h1 className="text-xl font-bold text-emerald-600 truncate">{brand.name}</h1>}</div>
         </div>
         
       </div>
+      )}
 
-      <div className="px-3 pt-3">
+      <div className="px-3 pt-3" data-kkhs-navsrch>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -127,35 +164,45 @@ export default function AdminSidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto py-2">
+      {kkhs && !q && (
+        <KkhsPinned items={flatNav} pins={pins} pathname={pathname} onToggle={togglePin} onNavigate={() => setMobileOpen(false)} />
+      )}
+
+      <nav className="flex-1 overflow-y-auto py-2" data-kkhs-nav>
         {filteredNav.map((section) => (
-          <div key={section.label} className="mb-1">
+          <div key={section.label} className="mb-1" data-kkhs-grp={(q || expandedSections.includes(section.label)) ? 'open' : ''}>
             {section.href ? (
               <Link
                 href={section.href}
                 onClick={() => setMobileOpen(false)}
+                data-kkhs-ghead={pathname === section.href ? 'on' : ''}
                 className={`flex items-center gap-2 w-[calc(100%-16px)] mx-2 px-3 py-2 text-base font-bold tracking-wide rounded-xl transition-colors ${
                   pathname === section.href
                     ? 'text-emerald-600 bg-emerald-50'
                     : 'text-gray-900 hover:bg-gray-100/70'
                 }`}
               >
-                {section.icon} {section.label}
+                {section.icon} <span className="flex-1 min-w-0 truncate">{section.label}</span>
+                {kkhs && <PinStar pinned={isPinned(section.href)} onToggle={() => togglePin(section.href!)} />}
               </Link>
             ) : (
               <>
                 <button
                   onClick={() => toggleSection(section.label)}
+                  data-kkhs-ghead=""
                   className="flex items-center justify-between w-[calc(100%-16px)] mx-2 px-3 py-2 text-base font-bold text-gray-900 tracking-wide hover:bg-gray-100/70 rounded-xl transition-colors"
                 >
                   <span className="flex items-center gap-2">{section.icon} {section.label}</span>
-                  {expandedSections.includes(section.label) ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                  {expandedSections.includes(section.label) ? <ChevronDown className="w-3 h-3" data-kkhs-cv /> : <ChevronRight className="w-3 h-3" data-kkhs-cv />}
                 </button>
-                {(q ? true : expandedSections.includes(section.label)) && section.children?.map((item) => (
+                {(q ? true : expandedSections.includes(section.label)) && (
+                <div data-kkhs-gkids>
+                {section.children?.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
+                    data-kkhs-ni={pathname === item.href ? 'on' : ''}
                     className={`flex items-center gap-3 pl-3 pr-4 py-1.5 mr-2 text-[13px] font-bold border-l-2 ml-5 rounded-r-xl transition-colors ${
                       pathname === item.href
                         ? 'text-emerald-600 bg-emerald-50 border-l-emerald-600 shadow-sm shadow-emerald-600/5'
@@ -163,16 +210,19 @@ export default function AdminSidebar() {
                     }`}
                   >
                     {item.icon}
-                    {item.label}
+                    <span className="flex-1">{item.label}</span>
+                    {kkhs && <PinStar pinned={isPinned(item.href)} onToggle={() => togglePin(item.href)} />}
                   </Link>
                 ))}
+                </div>
+                )}
               </>
             )}
           </div>
         ))}
       </nav>
 
-      <div className="border-t border-gray-200 p-4">
+      <div className="border-t border-gray-200 p-4" data-kkhs-userfoot>
         <div className="flex items-center gap-3">
           <Link href="/admin/profile" className="flex items-center gap-3 flex-1 min-w-0 rounded-lg -m-1 p-1 hover:bg-gray-50" title="My Profile">
             <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-sm font-medium text-emerald-700">
@@ -200,7 +250,7 @@ export default function AdminSidebar() {
         {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
       </button>
       {mobileOpen && <div className="lg:hidden fixed inset-0 bg-black/50 z-40" onClick={() => setMobileOpen(false)} />}
-      <aside className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-gray-100 shadow-[1px_0_8px_rgba(0,0,0,0.03)] transition-transform lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside data-kkhs-aside="admin" className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-gray-100 shadow-[1px_0_8px_rgba(0,0,0,0.03)] transition-transform lg:translate-x-0 ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         {sidebar}
       </aside>
     </>
