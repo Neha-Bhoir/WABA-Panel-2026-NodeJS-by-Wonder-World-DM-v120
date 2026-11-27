@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { Trash2, RefreshCw, Play } from 'lucide-react';
+import { Trash2, RefreshCw, Play, Phone } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { adminApi } from '@/lib/api';
 import toast from 'react-hot-toast';
@@ -24,9 +24,42 @@ export default function DataCleanupPage() {
   const [running, setRunning] = useState(false);
   const [workspaces, setWorkspaces] = useState<WorkspaceOpt[]>([]);
   const [selectedWs, setSelectedWs] = useState('');
+  const [waStatus, setWaStatus] = useState<any>(null);
+  const [waLoading, setWaLoading] = useState(false);
+  const [waPurging, setWaPurging] = useState(false);
+
+  const loadWaStatus = async () => {
+    setWaLoading(true);
+    try {
+      const res = await adminApi.getWhatsAppStatus();
+      setWaStatus(res.data.data);
+    } catch { /* non-fatal */ }
+    setWaLoading(false);
+  };
+
+  const handlePurgeOrphaned = async () => {
+    if (!confirm('Purge all leftover WhatsApp credentials from disconnected accounts?')) return;
+    setWaPurging(true);
+    try {
+      const res = await adminApi.cleanupOrphanedWhatsApp();
+      toast.success(res.data.message || 'Cleaned up orphaned credentials');
+      loadWaStatus();
+    } catch { toast.error('Failed to cleanup'); }
+    setWaPurging(false);
+  };
+
+  const handleForceDisconnect = async (wsId: string, wsName: string) => {
+    if (!confirm(`Force disconnect and wipe WhatsApp credentials for workspace "${wsName}"?`)) return;
+    try {
+      await adminApi.adminDisconnectWhatsApp(wsId);
+      toast.success('Workspace WhatsApp disconnected');
+      loadWaStatus();
+    } catch { toast.error('Failed to disconnect'); }
+  };
 
   const load = async (ws?: string) => {
     try {
+      loadWaStatus();
       const res = await adminApi.getDataCleanup(ws ?? selectedWs);
       const d = res.data.data;
       setSettings({
@@ -171,6 +204,91 @@ export default function DataCleanupPage() {
             <Play className="w-4 h-4 mr-1" /> {running ? 'Running...' : 'Run Now'}
           </Button>
           <Button onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save Settings'}</Button>
+        </div>
+      </div>
+
+      {/* WhatsApp Numbers & Orphaned Disconnect Cleanup */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-semibold text-gray-900 flex items-center gap-2">
+              <Phone className="w-5 h-5 text-emerald-600" /> WhatsApp Connections &amp; Disconnect Cleanup
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Review all connected WhatsApp numbers and purge leftover credentials from disconnected accounts.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadWaStatus} loading={waLoading}>
+            <RefreshCw className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+
+        {waStatus && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="bg-gray-50 rounded-lg p-2.5 border border-gray-100">
+              <p className="text-xs text-gray-500">Total Accounts</p>
+              <p className="text-lg font-bold text-gray-900">{waStatus.summary?.totalWorkspaces ?? 0}</p>
+            </div>
+            <div className="bg-emerald-50 rounded-lg p-2.5 border border-emerald-100">
+              <p className="text-xs text-emerald-700">Cloud API Active</p>
+              <p className="text-lg font-bold text-emerald-700">{waStatus.summary?.connectedCloudApi ?? 0}</p>
+            </div>
+            <div className="bg-blue-50 rounded-lg p-2.5 border border-blue-100">
+              <p className="text-xs text-blue-700">QR Active</p>
+              <p className="text-lg font-bold text-blue-700">{waStatus.summary?.connectedQr ?? 0}</p>
+            </div>
+            <div className={`rounded-lg p-2.5 border ${(waStatus.summary?.orphanedWorkspaces ?? 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-gray-50 border-gray-100'}`}>
+              <p className="text-xs text-amber-800">Leftover in Backend</p>
+              <p className={`text-lg font-bold ${(waStatus.summary?.orphanedWorkspaces ?? 0) > 0 ? 'text-amber-800' : 'text-gray-900'}`}>
+                {waStatus.summary?.orphanedWorkspaces ?? 0}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {(waStatus?.summary?.orphanedWorkspaces ?? 0) > 0 && (
+          <div className="flex items-center justify-between p-3 bg-amber-50 border border-amber-200 rounded-lg">
+            <div className="text-xs text-amber-800">
+              Found <strong>{waStatus.summary.orphanedWorkspaces}</strong> disconnected account(s) with leftover credentials in backend.
+            </div>
+            <Button size="sm" variant="danger" onClick={handlePurgeOrphaned} loading={waPurging}>
+              Purge Leftover Credentials
+            </Button>
+          </div>
+        )}
+
+        <div className="divide-y divide-gray-100 max-h-64 overflow-y-auto border border-gray-100 rounded-lg">
+          {waStatus?.workspaces?.length ? (
+            waStatus.workspaces.map((w: any) => (
+              <div key={w.workspaceId} className="p-3 flex items-center justify-between text-xs hover:bg-gray-50">
+                <div>
+                  <p className="font-semibold text-gray-800">{w.workspaceName} <span className="font-normal text-gray-400">({w.owner?.name || w.owner?.email || 'No Owner'})</span></p>
+                  <p className="text-gray-500 mt-0.5">
+                    Phone: {w.whatsapp?.phoneNumber || w.waQr?.phone || 'None'}
+                    {w.whatsapp?.phoneNumberId && <span className="ml-2 text-gray-400">ID: {w.whatsapp.phoneNumberId}</span>}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {w.whatsapp?.isConnected ? (
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full font-medium">Cloud API Connected</span>
+                  ) : w.waQr?.enabled && w.waQr?.status === 'connected' ? (
+                    <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full font-medium">QR Connected</span>
+                  ) : w.whatsapp?.hasLeftoverCredentials ? (
+                    <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full font-medium">Leftover in Backend</span>
+                  ) : (
+                    <span className="px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">Disconnected</span>
+                  )}
+                  {(w.whatsapp?.isConnected || w.whatsapp?.hasLeftoverCredentials) && (
+                    <Button size="sm" variant="outline" className="text-xs py-0.5 px-2 text-red-600 hover:text-red-700 border-red-200" onClick={() => handleForceDisconnect(w.workspaceId, w.workspaceName)}>
+                      Force Disconnect
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="p-3 text-xs text-gray-400 text-center">No accounts found</p>
+          )}
         </div>
       </div>
 
