@@ -303,7 +303,12 @@ export default function ChannelsPage() {
   const disconnectWa = async () => {
     if (!currentWorkspace || !confirm('Disconnect WhatsApp Business API from this workspace?')) return;
     setDisconnecting('wa');
-    try { await workspaceApi.updateWhatsApp(currentWorkspace._id, { isConnected: false, connectionMethod: '' }); setWaConnected(false); setWaPhone(''); toast.success('WhatsApp disconnected'); } catch { toast.error('Failed'); }
+    try { 
+      await workspaceApi.disconnectWhatsApp(currentWorkspace._id); 
+      setWaConnected(false); 
+      setWaPhone(''); 
+      toast.success('WhatsApp disconnected'); 
+    } catch { toast.error('Failed'); }
     setDisconnecting('');
   };
 

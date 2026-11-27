@@ -2240,7 +2240,142 @@ const runDataCleanup = async (req, res) => {
   }
 };
 
+// @GET /api/admin/whatsapp-status
+const getWhatsAppStatusList = async (req, res) => {
+  try {
+    const Workspace = require('../models/Workspace');
+    const list = await Workspace.find()
+      .select('name owner whatsapp waQr createdAt updatedAt')
+      .populate('owner', 'name email role')
+      .sort('-updatedAt')
+      .lean();
+
+    const items = list.map((w) => {
+      const isConnected = !!w.whatsapp?.isConnected;
+      const hasLeftover = !isConnected && !!(w.whatsapp?.phoneNumberId || w.whatsapp?.accessToken || w.whatsapp?.phoneNumber);
+      return {
+        workspaceId: w._id,
+        workspaceName: w.name,
+        owner: w.owner ? { id: w.owner._id, name: w.owner.name, email: w.owner.email, role: w.owner.role } : null,
+        whatsapp: {
+          isConnected,
+          phoneNumber: w.whatsapp?.phoneNumber || '',
+          phoneNumberId: w.whatsapp?.phoneNumberId || '',
+          wabaId: w.whatsapp?.wabaId || '',
+          displayName: w.whatsapp?.displayName || '',
+          connectionMethod: w.whatsapp?.connectionMethod || '',
+          hasLeftoverCredentials: hasLeftover,
+        },
+        waQr: {
+          enabled: !!w.waQr?.enabled,
+          status: w.waQr?.status || 'disconnected',
+          phone: w.waQr?.phone || '',
+        },
+      };
+    });
+
+    const totalWorkspaces = items.length;
+    const connectedCloudApi = items.filter((i) => i.whatsapp.isConnected).length;
+    const connectedQr = items.filter((i) => i.waQr.enabled && i.waQr.status === 'connected').length;
+    const orphanedWorkspaces = items.filter((i) => i.whatsapp.hasLeftoverCredentials).length;
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          totalWorkspaces,
+          connectedCloudApi,
+          connectedQr,
+          orphanedWorkspaces,
+        },
+        workspaces: items,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @POST /api/admin/whatsapp-status/cleanup
+const cleanupOrphanedWhatsApp = async (req, res) => {
+  try {
+    const Workspace = require('../models/Workspace');
+    const result = await Workspace.updateMany(
+      {
+        'whatsapp.isConnected': { $ne: true },
+        $or: [
+          { 'whatsapp.phoneNumberId': { $exists: true, $ne: '' } },
+          { 'whatsapp.accessToken': { $exists: true, $ne: '' } },
+          { 'whatsapp.phoneNumber': { $exists: true, $ne: '' } },
+        ],
+      },
+      {
+        $set: {
+          'whatsapp.phoneNumberId': '',
+          'whatsapp.accessToken': '',
+          'whatsapp.wabaId': '',
+          'whatsapp.phoneNumber': '',
+          'whatsapp.displayName': '',
+          'whatsapp.connectionMethod': '',
+          'whatsapp.extraNumbers': [],
+        },
+      }
+    );
+    res.json({
+      success: true,
+      message: `Cleaned up ${result.modifiedCount} orphaned workspace(s)`,
+      modifiedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @POST /api/admin/whatsapp-status/:id/disconnect
+const adminDisconnectWorkspaceWhatsApp = async (req, res) => {
+  try {
+    const Workspace = require('../models/Workspace');
+    const workspace = await Workspace.findById(req.params.id);
+    if (!workspace) return res.status(404).json({ success: false, message: 'Workspace not found' });
+
+    const curWaba = workspace.whatsapp?.wabaId;
+    const curToken = workspace.whatsapp?.accessToken;
+    if (curWaba && curToken) {
+      try {
+        const axios = require('axios');
+        await axios.delete(`https://graph.facebook.com/v21.0/${curWaba}/subscribed_apps`, {
+          headers: { Authorization: `Bearer ${curToken}` },
+          timeout: 10000,
+        });
+      } catch (e) { /* non-fatal */ }
+    }
+
+    workspace.whatsapp = {
+      isConnected: false,
+      connectionMethod: '',
+      wabaId: '',
+      phoneNumberId: '',
+      businessAccountId: '',
+      accessToken: '',
+      adsAccessToken: '',
+      adsPageId: '',
+      phoneNumber: '',
+      displayName: '',
+      qualityRating: '',
+      webhookSecret: workspace.whatsapp?.webhookSecret || '',
+      paymentConfiguration: '',
+      extraNumbers: [],
+    };
+    await workspace.save();
+
+    res.json({ success: true, message: 'Workspace WhatsApp disconnected and credentials purged' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
+  getWhatsAppStatusList, cleanupOrphanedWhatsApp, adminDisconnectWorkspaceWhatsApp,
   getUsers, getUser, createUser, updateUser, deleteUser,
   getFeatureControls, updateFeatureControls,
   getVendorAiAssignments, updateVendorAiAssignment, pushKnowledgeToVendors,

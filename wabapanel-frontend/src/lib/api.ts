@@ -211,8 +211,7 @@ export const campaignApi = {
   schedule: (id: string, data: { scheduledAt: string; recurrence: string }) => api.post(`/campaigns/${id}/schedule`, data),
   pause: (id: string) => api.post(`/campaigns/${id}/pause`),
   abResults: (id: string) => api.get(`/campaigns/${id}/ab-results`),
-  report: (id: string, params?: { page?: number; limit?: number; filter?: string; search?: string }) => api.get(`/campaigns/${id}/report`, { params: params || {}, timeout: 120000 }),
-  reportExport: (id: string, params?: { filter?: string; search?: string }) => api.get(`/campaigns/${id}/report/export`, { params: params || {}, responseType: 'blob', timeout: 600000 }),
+  report: (id: string) => api.get(`/campaigns/${id}/report`),
   resendFailed: (id: string, opts?: { templateId?: string; audience?: string }) => api.post(`/campaigns/${id}/resend-failed`, opts || {}),
 };
 
@@ -603,6 +602,10 @@ export const adminApi = {
   createUser: (data: object) => api.post('/admin/users', data),
   updateUser: (id: string, data: object) => api.put(`/admin/users/${id}`, data),
   deleteUser: (id: string) => api.delete(`/admin/users/${id}`),
+  // WhatsApp connections overview & cleanup
+  getWhatsAppStatus: () => api.get('/admin/whatsapp-status'),
+  cleanupOrphanedWhatsApp: () => api.post('/admin/whatsapp-status/cleanup'),
+  adminDisconnectWhatsApp: (workspaceId: string) => api.post(`/admin/whatsapp-status/${workspaceId}/disconnect`),
   // Plans
   getPlans: () => api.get('/admin/plans'),
   createPlan: (data: object) => api.post('/admin/plans', data),

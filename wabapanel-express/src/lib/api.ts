@@ -602,6 +602,10 @@ export const adminApi = {
   createUser: (data: object) => api.post('/admin/users', data),
   updateUser: (id: string, data: object) => api.put(`/admin/users/${id}`, data),
   deleteUser: (id: string) => api.delete(`/admin/users/${id}`),
+  // WhatsApp connections overview & cleanup
+  getWhatsAppStatus: () => api.get('/admin/whatsapp-status'),
+  cleanupOrphanedWhatsApp: () => api.post('/admin/whatsapp-status/cleanup'),
+  adminDisconnectWhatsApp: (workspaceId: string) => api.post(`/admin/whatsapp-status/${workspaceId}/disconnect`),
   // Plans
   getPlans: () => api.get('/admin/plans'),
   createPlan: (data: object) => api.post('/admin/plans', data),

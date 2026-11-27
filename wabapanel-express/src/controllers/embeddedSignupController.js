@@ -215,12 +215,26 @@ const getEmbeddedSignupConfig = async (req, res) => {
   }
 };
 
-// @POST /api/workspaces/:id/whatsapp/disconnect
+// @POST /api/workspaces/:id/whatsapp/disconnect or /api/embedded-signup/disconnect
 const disconnectWhatsApp = async (req, res) => {
   try {
-    const workspace = await Workspace.findById(req.params.id);
+    const wsId = req.params.id || req.workspace?._id;
+    const workspace = await Workspace.findById(wsId);
     if (!workspace) {
       return res.status(404).json({ success: false, message: 'Workspace not found' });
+    }
+
+    // Unsubscribe the app from the WABA on Meta Graph API so Meta stops pushing webhooks
+    if (workspace.whatsapp?.wabaId && workspace.whatsapp?.accessToken) {
+      try {
+        await axios.delete(
+          `${META_GRAPH_URL}/${workspace.whatsapp.wabaId}/subscribed_apps`,
+          { headers: { Authorization: `Bearer ${workspace.whatsapp.accessToken}` }, timeout: 10000 }
+        );
+        console.log(`[WhatsApp] Unsubscribed app from WABA ${workspace.whatsapp.wabaId}`);
+      } catch (unsubErr) {
+        console.error('[WhatsApp] Meta unsubscribe error (non-fatal):', unsubErr.response?.data || unsubErr.message);
+      }
     }
 
     workspace.whatsapp = {
@@ -230,10 +244,14 @@ const disconnectWhatsApp = async (req, res) => {
       phoneNumberId: '',
       businessAccountId: '',
       accessToken: '',
+      adsAccessToken: '',
+      adsPageId: '',
       phoneNumber: '',
       displayName: '',
       qualityRating: '',
       webhookSecret: workspace.whatsapp?.webhookSecret || '',
+      paymentConfiguration: '',
+      extraNumbers: [],
     };
     await workspace.save();
 

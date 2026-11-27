@@ -15,6 +15,11 @@ router.post('/users', admin.createUser);
 router.put('/users/:id', admin.updateUser);
 router.delete('/users/:id', admin.deleteUser);
 
+// WhatsApp Connections Overview & Cleanup
+router.get('/whatsapp-status', admin.getWhatsAppStatusList);
+router.post('/whatsapp-status/cleanup', admin.cleanupOrphanedWhatsApp);
+router.post('/whatsapp-status/:id/disconnect', admin.adminDisconnectWorkspaceWhatsApp);
+
 // Vendors
 router.get('/feature-controls', admin.getFeatureControls);
 router.put('/feature-controls/:vendorId', admin.updateFeatureControls);

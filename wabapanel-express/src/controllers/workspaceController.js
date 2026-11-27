@@ -373,6 +373,32 @@ const updateWhatsAppConfig = async (req, res) => {
       }
     }
 
+    // If disconnecting, unsubscribe from Meta and purge credentials
+    if (updateData.isConnected === false) {
+      const curWaba = updateData.wabaId || workspace.whatsapp?.wabaId;
+      const curToken = updateData.accessToken || workspace.whatsapp?.accessToken;
+      if (curWaba && curToken) {
+        try {
+          await axios.delete(
+            `https://graph.facebook.com/v21.0/${curWaba}/subscribed_apps`,
+            { headers: { Authorization: `Bearer ${curToken}` }, timeout: 10000 }
+          );
+          console.log('[WhatsApp] Unsubscribed app from WABA:', curWaba);
+        } catch (unsubErr) {
+          console.error('[WhatsApp] Meta unsubscribe error (non-fatal):', unsubErr.response?.data || unsubErr.message);
+        }
+      }
+      updateData.phoneNumberId = '';
+      updateData.accessToken = '';
+      updateData.adsAccessToken = '';
+      updateData.wabaId = '';
+      updateData.businessAccountId = '';
+      updateData.phoneNumber = '';
+      updateData.displayName = '';
+      updateData.connectionMethod = '';
+      updateData.extraNumbers = [];
+    }
+
     // Merge with existing whatsapp config
     const existingWa = workspace.whatsapp ? workspace.whatsapp.toObject() : {};
     workspace.whatsapp = { ...existingWa, ...updateData };

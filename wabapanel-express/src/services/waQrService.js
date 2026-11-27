@@ -654,9 +654,10 @@ async function disconnect(workspaceId) {
   state.sock = null;
   state.status = 'disconnected';
   state.qr = null;
+  state.phone = '';
   try { fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true }); } catch (e) { /* noop */ }
   const Workspace = require('../models/Workspace');
-  await Workspace.findByIdAndUpdate(id, { 'waQr.enabled': false, 'waQr.status': 'disconnected' }).catch(() => {});
+  await Workspace.findByIdAndUpdate(id, { 'waQr.enabled': false, 'waQr.status': 'disconnected', 'waQr.phone': '' }).catch(() => {});
   await purgeQrData(id);
 }
 

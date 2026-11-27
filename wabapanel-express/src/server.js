@@ -101,6 +101,32 @@ require('mongoose').connection.once('open', async () => {
       console.log('[Fixup] IgAutoDmLog dedupe index migrated');
     }
   } catch (e) { console.error('[Fixup] IgAutoDmLog index migration failed:', e.message); }
+  // Auto-cleanup any disconnected workspaces that still retain orphaned WhatsApp credentials
+  try {
+    const Workspace = require('./models/Workspace');
+    const r = await Workspace.updateMany(
+      {
+        'whatsapp.isConnected': { $ne: true },
+        $or: [
+          { 'whatsapp.phoneNumberId': { $exists: true, $ne: '' } },
+          { 'whatsapp.accessToken': { $exists: true, $ne: '' } },
+          { 'whatsapp.phoneNumber': { $exists: true, $ne: '' } }
+        ]
+      },
+      {
+        $set: {
+          'whatsapp.phoneNumberId': '',
+          'whatsapp.accessToken': '',
+          'whatsapp.wabaId': '',
+          'whatsapp.phoneNumber': '',
+          'whatsapp.displayName': '',
+          'whatsapp.connectionMethod': '',
+          'whatsapp.extraNumbers': []
+        }
+      }
+    );
+    if (r.modifiedCount) console.log(`[Fixup] Cleaned up WhatsApp credentials on ${r.modifiedCount} disconnected workspace(s)`);
+  } catch (e) { console.error('[Fixup] Disconnected workspace cleanup failed:', e.message); }
 });
 
 // Middleware

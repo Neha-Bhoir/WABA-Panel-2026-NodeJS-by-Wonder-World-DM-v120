@@ -184,7 +184,7 @@ const handleCallsWebhook = async (value) => {
     const phoneNumberId = value.metadata?.phone_number_id;
     const workspace = await Workspace.findOne({ $or: [{ 'whatsapp.phoneNumberId': phoneNumberId }, { 'whatsapp.extraNumbers.phoneNumberId': phoneNumberId }] });
     if (workspace && workspace.whatsapp.phoneNumberId !== phoneNumberId) workspace.whatsapp.phoneNumberId = phoneNumberId;
-    if (!workspace) return;
+    if (!workspace || workspace.whatsapp?.isConnected !== true) return;
 
     // Call Connect / Terminate events arrive under value.calls[]
     for (const call of value.calls || []) {
@@ -543,7 +543,7 @@ async function handleCoexistenceWebhook(change, io) {
         { 'whatsapp.extraNumbers.phoneNumberId': phoneNumberId },
       ],
     });
-    if (!workspace) return;
+    if (!workspace || workspace.whatsapp?.isConnected !== true) return;
 
     if (change.field === 'smb_message_echoes') {
       for (const e of (value.message_echoes || [])) {
@@ -619,6 +619,12 @@ const handleWhatsAppWebhook = async (req, res) => {
           ],
         });
         if (!workspace) continue;
+
+        // Ignore incoming messages if WhatsApp is disconnected on this workspace
+        if (workspace.whatsapp?.isConnected !== true) {
+          console.log(`[WH] Ignored webhook event: WhatsApp is disconnected for workspace ${workspace._id} (phoneNumberId: ${phoneNumberId})`);
+          continue;
+        }
         // Route replies through the number the customer messaged (in-memory only).
         // If it is an extra number from a different WABA, also switch to its token
         // so auto-replies / bot flows send with the correct credentials.
